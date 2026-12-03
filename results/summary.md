@@ -2,13 +2,13 @@
 
 ### higgs (auc, higher is better)
 
-| train rows | tabpfn-4-api-e1 | tabpfn-4-api-e1@boundary |
-|---:|---:|---:|
-| 10k | 0.8196 (6s) |  |
-| 30k | 0.8340 (11s) |  |
-| 100k | 0.8431 (8s) |  |
-| 300k | 0.8500 (17s) | 0.8499 (15s) |
-| 1.1M | 0.8577 (40s) |  |
+| train rows | tabpfn-3.5-local-e1 | tabpfn-4-api-e1 | tabpfn-4-api-e1@boundary |
+|---:|---:|---:|---:|
+| 10k | 0.8140 (4s) | 0.8196 (6s) |  |
+| 30k | 0.8261 (5s) | 0.8340 (11s) |  |
+| 100k | 0.8359 (32s) | 0.8431 (8s) |  |
+| 300k |  | 0.8500 (17s) | 0.8499 (15s) |
+| 1.1M |  | 0.8577 (40s) |  |
 
 ### nyc (rmse, lower is better)
 

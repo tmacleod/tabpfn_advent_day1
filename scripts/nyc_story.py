@@ -10,7 +10,8 @@ March test month (used to screen strategies) and April (the untouched confirmati
   share traffic and weather, so days, not trips, are the independent units).
 - Credits per run are the price of that context with the standard 50k-row test set.
 
-Usage: python scripts/nyc_story.py   -> results/nyc_minutes.csv, results/nyc_credits.png
+Usage: python scripts/nyc_story.py   -> results/nyc_minutes.csv, nyc_comparisons.csv,
+                                      nyc_credits.png, nyc_hero.png
 """
 import json
 
@@ -28,7 +29,7 @@ from make_report import GRID, TEXT, TEXT2, rows_fmt  # noqa: E402
 RARE = 60  # a route is rare if fewer than this many Jan-Feb trips share it
 PREDS = common.RESULTS / "preds"
 SEEDS = (0, 1, 2, 3)
-BLUE, ORANGE, GREEN, GREY = "#257de0", "#f47230", "#00b894", "#8a8a8a"
+BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"  # palette slots 1-4, fixed order
 
 
 def nominal_credits() -> dict[int, int]:
@@ -114,6 +115,50 @@ def main() -> None:
         print("\nMAE(a) - MAE(b), minutes, paired 95% interval over pickup days (negative = a is better)")
         print(cmp.round(3).to_string(index=False))
     plot(res)
+    plot_hero(res)
+
+
+def plot_hero(res: pd.DataFrame, month: str = "April") -> None:
+    """The headline as a dot plot: three contexts, two error measures, seed ranges as whiskers."""
+    sub = res[res.month == month].set_index("run")
+    if not {"300k random", "1.1M random", "300k route-balanced"} <= set(sub.index):
+        return
+    rows = [("300k random", BLUE, "300k random trips"), ("1.1M random", BLUE, "1.1M random trips"),
+            ("300k route-balanced", ORANGE, "300k route-balanced trips")]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.4), sharey=True)
+    for ax, (col, title) in zip(axes, (("mae_rare_min", f"rare routes ({int(sub.n_rare.iloc[0]):,} trips)"),
+                                       ("mae_all_min", "all 50,000 test trips"))):
+        for y, (run, color, _) in enumerate(rows):
+            v = sub.loc[run, col]
+            seeds = sub[sub.index.str.match(rf"{run} s[0-9]$")][col] if "300k" in run else pd.Series(dtype=float)
+            if len(seeds) > 1:  # range over 4 independent samples
+                ax.plot([seeds.min(), seeds.max()], [y, y], color=color, linewidth=2, alpha=0.45,
+                        solid_capstyle="round", zorder=2)
+            ax.scatter(v, y, s=90, color=color, edgecolor="white", linewidth=2, zorder=3)
+            ax.annotate(f"{v:.2f} min", (v, y), xytext=(0, 11), textcoords="offset points",
+                        ha="center", fontsize=9, color=TEXT)
+        ax.set_title(title, fontsize=10, color=TEXT, loc="left")
+        ax.grid(True, axis="x", color=GRID)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
+        ax.spines["bottom"].set_color(GRID)
+        ax.tick_params(colors=TEXT2, labelsize=8, length=0)
+        ax.set_xlabel("mean ETA error, minutes (lower is better)", fontsize=8, color=TEXT2)
+        lo, hi = ax.get_xlim()
+        ax.set_xlim(lo - 0.08 * (hi - lo), hi + 0.08 * (hi - lo))
+    cr = sub["credits"]
+    axes[0].set_yticks(range(len(rows)))
+    axes[0].set_yticklabels([f"{lab}\n{cr[run] / 1e3:,.0f}k credits" for run, _, lab in rows],
+                            fontsize=9, color=TEXT)
+    axes[0].set_ylim(len(rows) - 0.5, -0.6)
+    fig.suptitle(f"NYC taxi ETA, {month} 2024: 300k well-chosen trips beat 1.1M random ones, "
+                 "at 1/9 of the credits", fontsize=11, color=TEXT, x=0.01, ha="left")
+    fig.text(0.01, 0.885, "TabPFN-4 trained on Jan-Feb trips; faint whiskers span 4 independent 300k samples",
+             fontsize=8, color=TEXT2, ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(common.RESULTS / "nyc_hero.png", dpi=150, facecolor="white")
+    plt.close(fig)
 
 
 def plot(res: pd.DataFrame) -> None:
@@ -131,17 +176,20 @@ def plot(res: pd.DataFrame) -> None:
             for _, p in curve.iterrows():
                 ax.annotate(p.n, (p.credits, p[col]), xytext=(0, 7), textcoords="offset points",
                             ha="center", fontsize=7, color=TEXT2)
-            for pattern, color, lab in (("300k route-balanced", ORANGE, "300k route-balanced"),
-                                        ("4x300k", GREEN, "average of 4 x 300k samples")):
-                pts = sub[sub.run.str.startswith(pattern) & ~sub.run.str.contains(" s[0-9]$", regex=True)]
-                seeds = sub[sub.run.str.startswith(pattern) & sub.run.str.contains(" s[0-9]$", regex=True)]
-                if not seeds.empty:  # seed spread as a faint strip behind the point
+            for run, color, lab in (("300k route-balanced", ORANGE, "300k route-balanced (4 seeds faint)"),
+                                    ("4x300k random avg", AQUA, "average of 4 random 300k contexts"),
+                                    ("4x300k route-balanced avg", YELLOW, "average of 4 route-balanced 300k contexts")):
+                pts = sub[sub.run == run]
+                if run == "300k route-balanced":  # seed spread as faint dots behind the point
+                    seeds = sub[sub.run.str.match(r"300k route-balanced s[0-9]$")]
                     ax.scatter(seeds.credits, seeds[col], color=color, alpha=0.35, s=18, zorder=2)
                 for _, p in pts.iterrows():
-                    ax.scatter(p.credits, p[col], color=color, s=60, edgecolor="white", linewidth=1.2,
-                               zorder=4, label=p.run if pattern == "4x300k" else lab)
+                    ax.scatter(p.credits, p[col], color=color, s=64, edgecolor="white", linewidth=2,
+                               zorder=4, label=lab)
             ax.set_xscale("log")
             ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{x / 1e3:g}k"))
+            ax.xaxis.set_minor_formatter(plt.NullFormatter())
+            ax.set_xlim(9e3, 8e5)  # same credit range in every panel
             ax.grid(True, color=GRID)
             ax.set_axisbelow(True)
             for s in ("top", "right"):

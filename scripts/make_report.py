@@ -1,4 +1,7 @@
-"""Turn results/runs.jsonl into plots + a markdown table. Spends no credits.
+"""Rebuild every table and figure in results/ from runs.jsonl and saved predictions.
+
+Spends no credits and calls no model: scaling curves + summary.md here, then the NYC
+route-popularity analysis (analyze_routes.py) and minutes/credits story (nyc_story.py).
 
 Usage: python scripts/make_report.py
 """
@@ -117,3 +120,8 @@ if __name__ == "__main__":
     md = table(df)
     (RESULTS / "summary.md").write_text("# Results (value, wall-clock seconds)\n" + md + "\n")
     print(md)
+    # the NYC deep-dives, also from saved predictions only
+    import analyze_routes
+    import nyc_story
+    analyze_routes.main()
+    nyc_story.main()
