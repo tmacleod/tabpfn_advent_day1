@@ -25,6 +25,7 @@ from run_lgbm import SIZES, validation_split
 
 DEPTHS = (6, 8, 10)
 LR, MAX_TREES, PATIENCE = 0.1, 5000, 100
+GPU_RAM_PART = 0.5  # CatBoost reserves 95% of GPU memory by default; this GPU also drives the display
 THREADS = 16  # CPU threads; half the cores, so one busy core cannot stall every OpenMP barrier
 
 
@@ -34,7 +35,9 @@ def _catboost(task: str, depth: int, trees: int, cat_cols: list[str], device: st
     cls = CatBoostClassifier if task == "clf" else CatBoostRegressor
     kw = dict(iterations=trees, depth=depth, learning_rate=LR, task_type="GPU" if device == "cuda" else "CPU",
               eval_metric="AUC" if task == "clf" else "RMSE", cat_features=cat_cols or None,
-              random_seed=0, verbose=False, thread_count=THREADS)
+              random_seed=0, verbose=False, thread_count=THREADS, allow_writing_files=False)
+    if device == "cuda":
+        kw["gpu_ram_part"] = GPU_RAM_PART
     if eval_set is not None:
         kw.update(od_type="Iter", od_wait=PATIENCE, use_best_model=True)
     return cls(**kw)
