@@ -1,4 +1,8 @@
-# Day 1 video: script and shot list (target 2:45, ~400 words at a relaxed pace)
+# Day 1 video: first-draft script (superseded)
+
+The rendered video uses the dialogue in [`lines.json`](lines.json) (voiced by `tts.py`, animated by
+`explainer.py`, muxed by `assemble.py`); its numbers come from `results/` via `screen_numbers.py`.
+This earlier narrated draft is kept for reference only.
 
 Every number below is in the README. Visuals are the existing figures in `results/`, so the
 video can be cut from screenshots alone; the animation ideas are optional upgrades.

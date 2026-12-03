@@ -26,7 +26,8 @@ def main() -> None:
         HERE / "media" / "videos" / "explainer" / "1080p30" / "Explainer.mp4"
     out = BUILD / "explainer.mp4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-i", str(BUILD / "voice.wav"),
-                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
                     "-shortest", str(out)], check=True)
 
     def dur(p, stream):
@@ -35,9 +36,9 @@ def main() -> None:
         return float(r.stdout.strip() or "nan")
     v, a = dur(video, "v:0"), len(voice) / sr
     print(f"video {v:.2f}s  voice {a:.2f}s  drift {v - a:+.2f}s")
-    vol = subprocess.run(["ffmpeg", "-i", str(out), "-af", "volumedetect", "-f", "null", "-"],
+    vol = subprocess.run(["ffmpeg", "-nostats", "-i", str(out), "-af", "ebur128=peak=true", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
-    print([ln.strip() for ln in vol.splitlines() if "mean_volume" in ln or "max_volume" in ln])
+    print("loudness:", [ln.strip() for ln in vol.splitlines()[-12:] if "I:" in ln or "Peak:" in ln])
     print("wrote", out)
 
 

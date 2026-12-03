@@ -278,6 +278,7 @@ class Explainer(Scene):
             self.bob = Bob()
             av.add_updater(self.bob)
         for anims, t in steps:
+            anims = anims() if callable(anims) else anims  # lazy steps see earlier steps' results
             self.play(*anims, run_time=t)
             used += t
         assert used <= ln["duration"] + 0.05, f"line {ln['i']} animations overrun its audio by {used - ln['duration']:.2f}s"
@@ -469,9 +470,11 @@ class Explainer(Scene):
         self.line(L[0], (prev + [FadeIn(title), FadeIn(jun, shift=RIGHT), FadeIn(cab, shift=LEFT)], 1.0),
                   ([LaggedStart(*[FadeIn(p, shift=UP * 0.2) for p in pts], lag_ratio=0.5)], 2.4),
                   ([FadeIn(repo)], 0.6))
-        hat = santa_hat().scale(1.1).move_to(cab[4].get_top() + UP * 3.5)
-        self.line(L[1], ([hat.animate.move_to(cab[4].get_top() + UP * 0.12 + RIGHT * 0.05)], 0.8),
-                  ([self.hop(cab), self.hop(jun)], 0.7))
+        hat = santa_hat().scale(0.62)
+        hat.move_to(cab[4].get_top() + UP * 3.5)
+        perch = cab[4].get_top() + UP * (hat.height / 2 - 0.08)  # brim rests on the TAXI sign
+        self.line(L[1], ([hat.animate.move_to(perch)], 0.8),
+                  (lambda: [self.hop(VGroup(cab, hat)), self.hop(jun)], 0.7))
         self.put(hat)
 
     def credits(self):
