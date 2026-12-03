@@ -11,8 +11,16 @@ Recorded times: tune_s (step 2), refit_predict_s (step 3) and their sum fit_pred
 
 Categorical columns (NYC zones, weekday, vendor) use each library's native handling.
 
+--seed S picks the training sample (as in the TabPFN runners); the model seed stays 0.
+
+--preset numerai skips the search and uses the settings of Numerai's example model
+(learning rate 0.01, 2000 trees, depth 5, 10% of features per tree), fixed in advance,
+never tuned on our test set. CatBoost supports per-tree feature sampling (rsm) on GPU
+only for pairwise losses, so this preset runs on the CPU; it is saved as "catboost-preset-cpu".
+
 Usage: python scripts/run_gbdt_gpu.py <catboost|xgboost> <dataset> [n1 n2 ...]
            [--strategy random|pair_balanced] [--eval nyc,nyc_apr] [--device cuda|cpu]
+           [--seed S] [--preset numerai]
 """
 import argparse
 import time
@@ -26,14 +34,16 @@ from run_lgbm import SIZES, validation_split
 DEPTHS = (6, 8, 10)
 LR, MAX_TREES, PATIENCE = 0.1, 5000, 100
 GPU_RAM_PART = 0.5  # CatBoost reserves 95% of GPU memory by default; this GPU also drives the display
+PRESETS = {"numerai": dict(learning_rate=0.01, iterations=2000, depth=5, rsm=0.1)}
 THREADS = 16  # CPU threads; half the cores, so one busy core cannot stall every OpenMP barrier
 
 
-def _catboost(task: str, depth: int, trees: int, cat_cols: list[str], device: str, eval_set=None):
+def _catboost(task: str, depth: int, trees: int, cat_cols: list[str], device: str, eval_set=None,
+              lr: float = LR, **extra):
     from catboost import CatBoostClassifier, CatBoostRegressor
 
     cls = CatBoostClassifier if task == "clf" else CatBoostRegressor
-    kw = dict(iterations=trees, depth=depth, learning_rate=LR, task_type="GPU" if device == "cuda" else "CPU",
+    kw = dict(iterations=trees, depth=depth, learning_rate=lr, **extra, task_type="GPU" if device == "cuda" else "CPU",
               eval_metric="AUC" if task == "clf" else "RMSE", cat_features=cat_cols or None,
               random_seed=0, verbose=False, thread_count=THREADS, allow_writing_files=False)
     if device == "cuda":
@@ -63,20 +73,25 @@ def prepare(lib: str, X: pd.DataFrame, cat_cols: list[str], cats: dict) -> pd.Da
     return X
 
 
-def run(lib: str, name: str, n: int, device: str, strategy: str = "random", evals: list[str] | None = None):
+def run(lib: str, name: str, n: int, device: str, strategy: str = "random", evals: list[str] | None = None,
+        seed: int = 0, preset: str | None = None):
     tag = f"{lib}-gpu" + ("" if strategy == "random" else f"@{strategy}")
     if device != "cuda":
         tag += "-cpu"
+    if preset:
+        if lib != "catboost" or device != "cpu":
+            raise ValueError("presets are CatBoost on the CPU (rsm needs the CPU)")
+        tag = f"{lib}-preset-cpu" + ("" if strategy == "random" else f"@{strategy}")
     evals = evals or [name]
     bad = [e for e in evals if TRAIN_POOL.get(e, e) != name]
     if bad:
         raise ValueError(f"eval sets {bad} do not use {name}'s train pool")
-    evals = [e for e in evals if not done(e, tag, n)]
+    evals = [e for e in evals if not done(e, tag, n, seed)]
     if not evals:
-        print("skip", lib, name, n, strategy)
+        print("skip", lib, name, n, strategy, seed)
         return
     spec = SPECS[name]
-    Xtr, ytr, t = load_train(name, n, strategy, with_time=True)
+    Xtr, ytr, t = load_train(name, n, strategy, seed, with_time=True)
     tests = {e: load_test(e) for e in evals}
     cat_cols = [c for c in spec.categorical if c in Xtr.columns]
     cats = {c: np.unique(np.concatenate([Xtr[c].to_numpy()] + [v[0][c].to_numpy() for v in tests.values()]))
@@ -88,7 +103,12 @@ def run(lib: str, name: str, n: int, device: str, strategy: str = "random", eval
 
     t0 = time.perf_counter()
     best = None  # (val score, depth, trees); higher is better after the sign flip
-    for depth in DEPTHS:
+    if preset:
+        p = PRESETS[preset]
+        best = (None, p["depth"], p["iterations"])
+        make = lambda d, k, es=None: _catboost(spec.task, d, k, cat_cols, device, None,  # noqa: E731
+                                               lr=p["learning_rate"], rsm=p["rsm"])
+    for depth in ([] if preset else DEPTHS):
         es = [(Xtr[va_m], ytr[va_m])]
         m = make(depth, MAX_TREES, es)
         if lib == "catboost":
@@ -114,10 +134,11 @@ def run(lib: str, name: str, n: int, device: str, strategy: str = "random", eval
         import torch
         hw = torch.cuda.get_device_name(0)
     for i, (e, (Xe, ye, dates)) in enumerate(tests.items()):
-        rec = dict(dataset=e, model=tag, n_train=n, seed=0, selection=strategy, train_pool=name,
+        rec = dict(dataset=e, model=tag, n_train=n, seed=seed, selection=strategy, train_pool=name,
                    joint_eval=evals, tune_s=round(t1 - t0, 1), refit_predict_s=round(t2 - t1, 1),
                    fit_predict_s=round(t2 - t0, 1), hardware=hw, max_depth=best[1], n_trees=best[2],
-                   learning_rate=LR, **score(e, ye, np.asarray(preds[e], dtype=np.float64), dates))
+                   learning_rate=PRESETS[preset]["learning_rate"] if preset else LR,
+                   **({"preset": preset, "rsm": PRESETS[preset]["rsm"]} if preset else {}), **score(e, ye, np.asarray(preds[e], dtype=np.float64), dates))
         save_result(rec, np.asarray(preds[e]))
         print(rec, flush=True)
 
@@ -130,8 +151,10 @@ if __name__ == "__main__":
     ap.add_argument("--strategy", default="random")
     ap.add_argument("--eval", default=None)
     ap.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--preset", default=None, choices=sorted(PRESETS))
     a = ap.parse_args()
     pool = train_pool_size(a.dataset)
     sizes = a.sizes or [s for s in SIZES if s < pool] + [pool]
     for n in sorted(set(sizes)):
-        run(a.lib, a.dataset, n, a.device, a.strategy, a.eval.split(",") if a.eval else None)
+        run(a.lib, a.dataset, n, a.device, a.strategy, a.eval.split(",") if a.eval else None, a.seed, a.preset)
