@@ -48,13 +48,78 @@ def train_pool_size(name: str) -> int:
     return int((_frame(name)["split"] == "train").sum())
 
 
-def load_train(name: str, n: int) -> tuple[pd.DataFrame, np.ndarray]:
-    """The nested n-row training sample: the n train rows with the lowest ``perm``."""
+STRATEGIES = ("random", "recent", "pair_balanced", "boundary")
+
+
+def load_train(name: str, n: int, strategy: str = "random", seed: int = 0,
+               with_time: bool = False):
+    """An n-row training sample from the train pool -> (X, y) or (X, y, time_key).
+
+    random:        seed 0: the n rows with the lowest ``perm`` (nested across n);
+                   seed s>0: the first n rows of an independent permutation (also nested).
+    recent:        the n most recent rows (NYC pickup time / Numerai date).
+    pair_balanced: NYC only. Weighted sampling without replacement with row weight
+                   count(pickup zone, dropoff zone) ** -0.5, so each route gets roughly
+                   sqrt(its share) of the context and rare routes are covered.
+    boundary:      HIGGS only, an active-learning style choice that uses no labels
+                   beyond the n in context: the first n/2 rows are the random sample; a
+                   LightGBM fit on just those rows ranks the rest of the pool by
+                   |p - 0.5| (features only) and the n/2 least certain rows are added.
+    """
     df = _frame(name)
-    tr = df[(df["split"] == "train") & (df["perm"] < n)]
-    if len(tr) < n:
-        raise ValueError(f"{name}: asked for {n} rows, pool has {len(tr)}")
-    return tr[feature_cols(name)], tr["y"].to_numpy()
+    pool = df[df["split"] == "train"]
+    if n > len(pool):
+        raise ValueError(f"{name}: asked for {n} rows, pool has {len(pool)}")
+    if seed and strategy != "random":
+        raise ValueError("seeds > 0 are only defined for random selection")
+    if n == len(pool):
+        tr = pool
+    elif strategy == "random":
+        order = pool["perm"].to_numpy() if seed == 0 else \
+            np.random.default_rng(seed).permutation(len(pool))
+        tr = pool[order < n]
+    elif strategy == "recent":
+        tcol = {"nyc": "ts", "numerai": "date"}[name]
+        tr = pool.sort_values([tcol, "perm"], ascending=[False, True]).iloc[:n]
+    elif strategy == "pair_balanced":
+        assert name == "nyc"
+        pair = pool["pu_zone"].astype(np.int32) * 1000 + pool["do_zone"].astype(np.int32)
+        w = pair.map(pair.value_counts()).to_numpy(np.float64) ** -0.5
+        u = np.random.default_rng(1).random(len(pool))
+        key = np.log(u) / w  # Efraimidis-Spirakis: top-n keys = weighted sample w/o replacement
+        tr = pool.iloc[np.sort(np.argpartition(-key, n)[:n])]
+    elif strategy == "boundary":
+        assert name == "higgs"
+        half = n // 2
+        perm = pool["perm"].to_numpy()
+        unc = _higgs_uncertainty(pool, half)  # NaN for the random half
+        rest = np.where(perm >= half)[0]
+        hard = rest[np.argsort(unc[rest])[: n - half]]
+        tr = pool.iloc[np.sort(np.concatenate([np.where(perm < half)[0], hard]))]
+    else:
+        raise KeyError(strategy)
+    assert len(tr) == n, (name, strategy, n, len(tr))
+    X, y = tr[feature_cols(name)], tr["y"].to_numpy()
+    if with_time:
+        return X, y, tr[{"nyc": "ts", "numerai": "date", "higgs": "perm"}[name]].to_numpy()
+    return X, y
+
+
+def _higgs_uncertainty(pool: pd.DataFrame, half: int) -> np.ndarray:
+    """|p - 0.5| for every pool row from a LightGBM fit on the ``half`` random rows. Cached."""
+    path = PROC / f"higgs_boundary_unc_{half}.npy"
+    if path.exists():
+        return np.load(path)
+    import lightgbm as lgb
+
+    cols = feature_cols("higgs")
+    fit = pool[pool["perm"] < half]
+    m = lgb.LGBMClassifier(n_estimators=300, learning_rate=0.1, num_leaves=127, verbose=-1, n_jobs=32)
+    m.fit(fit[cols], fit["y"])
+    unc = np.abs(m.predict_proba(pool[cols])[:, 1] - 0.5).astype(np.float32)
+    unc[pool["perm"].to_numpy() < half] = np.nan
+    np.save(path, unc)
+    return unc
 
 
 def load_test(name: str) -> tuple[pd.DataFrame, np.ndarray, np.ndarray | None]:
@@ -64,7 +129,7 @@ def load_test(name: str) -> tuple[pd.DataFrame, np.ndarray, np.ndarray | None]:
     rng = np.random.default_rng(123)
     if name == "numerai":
         per_date = TEST_ROWS // te["date"].nunique()
-        te = te.groupby("date", group_keys=False).apply(
+        te = te.groupby("date", group_keys=False)[list(te.columns)].apply(
             lambda g: g.sample(min(len(g), per_date), random_state=int(rng.integers(1 << 30)))
         )
         dates = te["date"].to_numpy()
@@ -83,15 +148,33 @@ def score(name: str, y: np.ndarray, pred: np.ndarray, dates: np.ndarray | None =
         return {"rmse": float(np.sqrt(np.mean(err**2))), "mae": float(np.mean(np.abs(err))),
                 "r2": float(1 - np.mean(err**2) / np.var(y))}
     if name == "numerai":
-        per = per_date_corr(y, pred, dates)
+        keep = numerai_eval_mask(dates)
+        per = per_date_corr(y[keep], pred[keep], dates[keep])
         return {"corr": float(per.mean()), "corr_sharpe": float(per.mean() / per.std()),
                 "n_dates": int(len(per))}
     raise KeyError(name)
 
 
+# Numerai v6 `target` is a ~60-business-day return: its autocorrelation is still +0.26 at
+# an 8-week lag and only reaches 0 at 12 weeks. prepare_data.py drops 8 weekly dates
+# between train and test; scoring additionally skips the first 5 test dates, for an
+# effective 13-week embargo (95 scored dates). Doing it here, not in prepare_data, keeps
+# the train pool -- and so every training sample already run -- unchanged.
+NUMERAI_EXTRA_EMBARGO_DATES = 5
+
+
+def numerai_eval_mask(dates: np.ndarray) -> np.ndarray:
+    first_scored = np.sort(np.unique(dates))[NUMERAI_EXTRA_EMBARGO_DATES]
+    return dates >= first_scored
+
+
 def per_date_corr(y: np.ndarray, pred: np.ndarray, dates: np.ndarray) -> pd.Series:
+    """Spearman corr per date; a constant prediction on a date scores 0, never NaN."""
+    if not np.all(np.isfinite(pred)):
+        raise ValueError("non-finite predictions")
     df = pd.DataFrame({"y": y, "p": pred, "d": dates})
-    return df.groupby("d").apply(lambda g: spearmanr(g["p"], g["y"]).statistic)
+    return df.groupby("d")[["p", "y"]].apply(
+        lambda g: 0.0 if g["p"].nunique() < 2 else spearmanr(g["p"], g["y"]).statistic)
 
 
 def save_result(record: dict, preds: np.ndarray | None = None) -> Path:

@@ -27,13 +27,14 @@ def credits() -> tuple[int, int]:
     return int(used), int(limit)
 
 
-def run(name: str, n: int, model: str, n_est: int, seed: int, reserve: int, quote_only: bool):
-    tag = f"tabpfn-{model.lstrip('v')}-api-e{n_est}"
+def run(name: str, n: int, model: str, n_est: int, seed: int, reserve: int, quote_only: bool,
+        strategy: str = "random"):
+    tag = f"tabpfn-{model.lstrip('v')}-api-e{n_est}" + ("" if strategy == "random" else f"@{strategy}")
     if done(name, tag, n, seed):
         print("skip", name, tag, n)
         return
     spec = SPECS[name]
-    Xtr, ytr = load_train(name, n)
+    Xtr, ytr = load_train(name, n, strategy, seed)  # seed > 0: an independent random sample
     Xte, yte, dates = load_test(name)
     q = estimate_cost(Xtr, Xte, model_version=model, n_estimators=n_est).estimated_cost
     used, limit = credits()
@@ -47,16 +48,16 @@ def run(name: str, n: int, model: str, n_est: int, seed: int, reserve: int, quot
     cls = TabPFNClassifier if spec.task == "clf" else TabPFNRegressor
     est = cls(model_path=f"{model}_default", n_estimators=n_est, random_state=seed,
               categorical_features_indices=cat_idx or None)
-    t0 = time.time()
+    t0 = time.perf_counter()
     est.fit(Xtr.to_numpy(np.float32), ytr)  # uploads the training table
-    t1 = time.time()
+    t1 = time.perf_counter()
     Xte_np = Xte.to_numpy(np.float32)
     pred = est.predict_proba(Xte_np)[:, 1] if spec.task == "clf" else est.predict(Xte_np)
-    t2 = time.time()
+    t2 = time.perf_counter()
     used_after, _ = credits()
     m = score(name, yte, np.asarray(pred, dtype=np.float64), dates)
     meta = est._last_meta or {}
-    rec = dict(dataset=name, model=tag, n_train=n, n_test=len(Xte_np), seed=seed,
+    rec = dict(dataset=name, model=tag, n_train=n, n_test=len(Xte_np), seed=seed, selection=strategy,
                upload_fit_s=round(t1 - t0, 1), predict_s=round(t2 - t1, 1),
                fit_predict_s=round(t2 - t0, 1), hardware="Prior Labs hosted API",
                server_timings=est._last_timings, server_model=meta.get("tabpfn_config", {}).get("model_path"),
@@ -75,7 +76,8 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--reserve", type=int, default=1_500_000)
     ap.add_argument("--quote", action="store_true", help="only print quotes, spend nothing")
+    ap.add_argument("--strategy", default="random", help="row selection, see common.load_train")
     a = ap.parse_args()
     tc.init()
     for n in a.sizes:
-        run(a.dataset, n, a.model, a.estimators, a.seed, a.reserve, a.quote)
+        run(a.dataset, n, a.model, a.estimators, a.seed, a.reserve, a.quote, a.strategy)
