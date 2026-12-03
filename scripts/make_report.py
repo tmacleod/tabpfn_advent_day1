@@ -21,7 +21,9 @@ MODELS = {  # key prefix -> (display name, colour)
     "tabpfn-4-api": ("TabPFN-4 (API)", "#257de0"),
     "tabpfn-3.5": ("TabPFN-3.5", "#f47230"),
     # CatBoost's time includes its depth search + early stopping, then refit + predict
-    "catboost-gpu": ("CatBoost (GPU, tuned)", "#00b894"),
+    "catboost-gpu": ("CatBoost (GPU, light search)", "#00b894"),
+    # Numerai only: the settings of Numerai's example model, fixed in advance (lr 0.01, 2000 trees, depth 5, rsm 0.1)
+    "catboost-preset-cpu": ("CatBoost, Numerai example settings", "#f2a600"),
 }
 TITLES = {
     "higgs": "HIGGS: particle physics, classification\nROC AUC (higher is better)",
@@ -92,7 +94,8 @@ def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
                     marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5,
                     label=label, zorder=3)
             last = s.iloc[-1]
-            ends.append((last.n_train, last[col], f"{last[col]:.4g}"))
+            v = last[col]
+            ends.append((last.n_train, v, f"{v:.4f}" if abs(v) < 0.1 else f"{v:.4g}"))
         style(ax)
         if value == "fit_predict_s":
             ax.set_yscale("log")
@@ -103,7 +106,10 @@ def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
         ax.set_title(TITLES[name] if value == "metric" else ylabel_fn(name),
                      fontsize=10, color=TEXT, loc="left")
         ax.set_xlabel("training rows in context", fontsize=9, color=TEXT2)
-    axes[0][0].legend(frameon=False, fontsize=8, loc="best")
+    first = set(axes[0][0].get_legend_handles_labels()[1])
+    for i, ax in enumerate(axes[0]):  # a legend wherever a panel has a series the first one lacks
+        if i == 0 or set(ax.get_legend_handles_labels()[1]) - first:
+            ax.legend(frameon=False, fontsize=8, loc="upper left" if i else "best")
     fig.tight_layout()
     fig.savefig(RESULTS / fname, dpi=150, facecolor="white")
     plt.close(fig)

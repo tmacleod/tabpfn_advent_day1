@@ -75,6 +75,11 @@ def candidates(month: str) -> dict[str, tuple[np.ndarray, int]]:
         f = PREDS / f"{ds}_catboost-gpu{tag}_{n}_s0.npy"
         if f.exists():
             out[label] = (np.load(f), float("nan"))  # local GPU: no API credits
+    for tag, strat in (("", "random"), ("@pair_balanced", "route-balanced")):  # seed repeats at 300k
+        for s in SEEDS:
+            f = PREDS / f"{ds}_catboost-gpu{tag}_300000_s{s}.npy"
+            if f.exists():
+                out[f"CatBoost 300k {strat} s{s}"] = (np.load(f), float("nan"))
     return out
 
 
