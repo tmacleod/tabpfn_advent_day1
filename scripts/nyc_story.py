@@ -71,8 +71,9 @@ def candidates(month: str) -> dict[str, tuple[np.ndarray, int]]:
     full = common.train_pool_size("nyc")
     for n, tag, label in ((300_000, "", "CatBoost 300k"), (1_100_000, "", "CatBoost 1.1M"),
                           (full, "", "CatBoost all 5.8M"),
-                          (300_000, "@pair_balanced", "CatBoost 300k route-balanced")):
-        f = PREDS / f"{ds}_catboost-gpu{tag}_{n}_s0.npy"
+                          (300_000, "@pair_balanced", "CatBoost 300k route-balanced"),
+                          (full, "slow", "CatBoost slow all 5.8M")):  # lr 0.03 search, see run_gbdt_gpu.py
+        f = PREDS / (f"{ds}_catboost-slow-gpu_{n}_s0.npy" if tag == "slow" else f"{ds}_catboost-gpu{tag}_{n}_s0.npy")
         if f.exists():
             out[label] = (np.load(f), float("nan"))  # local GPU: no API credits
     for tag, strat in (("", "random"), ("@pair_balanced", "route-balanced")):  # seed repeats at 300k
@@ -141,6 +142,7 @@ def main() -> None:
                      # TabPFN-4 against the CatBoost baseline, and route-balancing applied to CatBoost
                      ("300k random", "CatBoost 300k"), ("1.1M random", "CatBoost 1.1M"),
                      ("1.1M random", "CatBoost all 5.8M"), ("300k route-balanced", "CatBoost all 5.8M"),
+                     ("1.1M random", "CatBoost slow all 5.8M"), ("300k route-balanced", "CatBoost slow all 5.8M"),
                      ("CatBoost 300k route-balanced", "CatBoost 300k")):
             if a in cands and b in cands:
                 for scope, m in (("all", np.ones_like(rare)), ("rare", rare)):

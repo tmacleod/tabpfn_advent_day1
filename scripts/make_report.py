@@ -22,7 +22,7 @@ MODELS = {  # key prefix -> (display name, colour)
     "tabpfn-3.5": ("TabPFN-3.5", "#f47230"),
     # CatBoost's time includes its depth search + early stopping, then refit + predict
     "catboost-gpu": ("CatBoost (GPU, light search)", "#00b894"),
-    # Numerai only: the settings of Numerai's example model, fixed in advance (lr 0.01, 2000 trees, depth 5, rsm 0.1)
+    # Numerai only: Numerai's example-model settings translated to CatBoost (lr 0.01, 2000 trees, depth 5, rsm 0.1); no search
     "catboost-preset-cpu": ("CatBoost, Numerai example settings", "#f2a600"),
 }
 TITLES = {
@@ -139,7 +139,7 @@ if __name__ == "__main__":
     curve_plot(df, "metric", "scaling_accuracy.png", None)
     curve_plot(df, "fit_predict_s", "scaling_runtime.png",
                lambda n: f"{n}: wall-clock seconds, fit + predict 50k test rows\n"
-                         "(CatBoost: includes its depth search and early stopping)")
+                         "(CatBoost light search: includes depth search and early stopping)")
     md = table(df)
     (RESULTS / "summary.md").write_text("# Results (value, wall-clock seconds)\n" + md + "\n")
     print(md)
