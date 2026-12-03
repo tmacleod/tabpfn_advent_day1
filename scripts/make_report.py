@@ -65,7 +65,8 @@ def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
         sub = df[df.dataset == name]
         col = value if value != "metric" else SPECS[name].metric
         for fam, (label, color) in MODELS.items():
-            s = sub[(sub.family == fam) & (sub.seed == 0)].sort_values("n_train")
+            # scaling curves use plain random samples only; selection strategies (model "...@x") are compared elsewhere
+            s = sub[(sub.family == fam) & (sub.seed == 0) & ~sub.model.str.contains("@")].sort_values("n_train")
             s = s.dropna(subset=[col])
             if s.empty:
                 continue
