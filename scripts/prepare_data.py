@@ -6,7 +6,7 @@ draw *nested* training samples (the first n rows by ``perm`` are the n-row sampl
 100k is a subset of 300k is a subset of 1M ...). Numerai also keeps ``date`` for
 per-date scoring.
 
-Usage: python scripts/prepare_data.py [higgs] [nyc] [numerai]
+Usage: python scripts/prepare_data.py [higgs] [nyc] [nyc_april] [numerai]
 """
 import json
 import sys
@@ -48,16 +48,14 @@ def higgs() -> None:
     print("higgs", df.shape, df.split.value_counts().to_dict())
 
 
-def nyc() -> None:
-    """NYC yellow taxi 2024: booking-time ETA. Train pool = Jan+Feb, test = March.
+def _nyc_trips(months: list[str]) -> tuple[pd.DataFrame, np.ndarray]:
+    """Booking-time features for the given 2024 months -> (frame without split/perm, month).
 
     Target: log(trip duration in seconds). Features are only what is known when the
-    ride is booked: pickup/dropoff zone, pickup time, vendor, passengers. The two
-    zone IDs (265 each, ~70k possible pairs) make this a lookup-heavy problem that
-    should keep improving as more trips are seen.
+    ride is booked: pickup/dropoff zone, pickup time, vendor, passengers.
     """
     frames = []
-    for m in ["01", "02", "03"]:
+    for m in months:
         d = pd.read_parquet(RAW / "nyc" / f"yellow_tripdata_2024-{m}.parquet")
         d["month"] = int(m)
         frames.append(d)
@@ -81,11 +79,36 @@ def nyc() -> None:
         "y": np.log(dur).astype(np.float32),
         "ts": t0.astype("datetime64[s]").astype("int64"),  # pickup time (not a feature): for recency selection
     })
-    out["split"] = np.where(d["month"].to_numpy() == 3, "test", "train")
+    return out, d["month"].to_numpy()
+
+
+def nyc(out_path: Path | None = None) -> None:
+    """NYC yellow taxi 2024: booking-time ETA. Train pool = Jan+Feb, test = March.
+
+    The two zone IDs (265 each, ~70k possible pairs) make this a lookup-heavy problem
+    that should keep improving as more trips are seen.
+    """
+    out, month = _nyc_trips(["01", "02", "03"])
+    out["split"] = np.where(month == 3, "test", "train")
     out = out.reset_index(drop=True)
-    add_perm(out).to_parquet(OUT / "nyc.tmp.parquet", index=False)
-    (OUT / "nyc.tmp.parquet").replace(OUT / "nyc.parquet")
+    final = out_path or OUT / "nyc.parquet"
+    add_perm(out).to_parquet(final.with_suffix(".tmp.parquet"), index=False)
+    final.with_suffix(".tmp.parquet").replace(final)
     print("nyc", out.shape, out.split.value_counts().to_dict())
+
+
+def nyc_april() -> None:
+    """April 2024 trips: a second, untouched test month for NYC (all rows split="test").
+
+    Kept in its own file so nyc.parquet -- its train pool, ``perm`` and March test rows,
+    and so every run already made -- is unchanged. The strategy screen used March only;
+    April is the confirmation set.
+    """
+    out, _ = _nyc_trips(["04"])
+    out["split"] = "test"
+    out["perm"] = -1
+    out.reset_index(drop=True).to_parquet(OUT / "nyc_apr.parquet", index=False)
+    print("nyc_apr", out.shape)
 
 
 def numerai(n_test_dates: int = 100, embargo_dates: int = 8) -> None:
@@ -114,6 +137,6 @@ def numerai(n_test_dates: int = 100, embargo_dates: int = 8) -> None:
 
 
 if __name__ == "__main__":
-    todo = sys.argv[1:] or ["nyc", "numerai", "higgs"]
+    todo = sys.argv[1:] or ["nyc", "nyc_april", "numerai", "higgs"]
     for name in todo:
         globals()[name]()

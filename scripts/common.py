@@ -25,18 +25,44 @@ class Spec:
     categorical: tuple[str, ...] = ()
 
 
+_NYC = Spec("reg", "rmse", False, ("pu_zone", "do_zone", "dow", "vendor"))
 SPECS = {
     "higgs": Spec("clf", "auc", True),
-    "nyc": Spec("reg", "rmse", False, ("pu_zone", "do_zone", "dow", "vendor")),
+    "nyc": _NYC,
     "numerai": Spec("reg", "corr", True),
+    # NYC variants. All train on Jan+Feb 2024 trips; they differ in the test month and cohort.
+    "nyc_apr": _NYC,       # same train pool as "nyc", test = April (the untouched confirmation month)
+    "nyc_air": _NYC,       # airport cohort: pickups at JFK or LaGuardia only, test = March
+    "nyc_air_apr": _NYC,   # airport cohort, test = April
 }
+TRAIN_POOL = {"nyc_apr": "nyc", "nyc_air_apr": "nyc_air"}  # eval set -> dataset whose train pool it uses
+AIRPORT_ZONES = (132, 138)  # TLC zone ids: JFK Airport, LaGuardia Airport
 
 _cache: dict[str, pd.DataFrame] = {}
 
 
+def base(name: str) -> str:
+    """Dataset family: "nyc_air_apr" -> "nyc"."""
+    return name.split("_")[0]
+
+
 def _frame(name: str) -> pd.DataFrame:
     if name not in _cache:
-        _cache[name] = pd.read_parquet(PROC / f"{name}.parquet")
+        if name in ("higgs", "nyc", "numerai"):
+            df = pd.read_parquet(PROC / f"{name}.parquet")
+        elif name == "nyc_apr":  # March test rows swapped for April's; train pool and perm unchanged
+            nyc = _frame("nyc")
+            df = pd.concat([nyc[nyc["split"] == "train"], pd.read_parquet(PROC / "nyc_apr.parquet")],
+                           ignore_index=True)
+        elif name in ("nyc_air", "nyc_air_apr"):
+            src = _frame("nyc" if name == "nyc_air" else "nyc_apr")
+            df = src[src["pu_zone"].isin(AIRPORT_ZONES)].reset_index(drop=True)
+            tr = (df["split"] == "train").to_numpy()
+            # re-rank perm within the cohort so nested random samples stay contiguous (0..N-1)
+            df.loc[tr, "perm"] = df.loc[tr, "perm"].rank(method="first").astype(np.int64) - 1
+        else:
+            raise KeyError(name)
+        _cache[name] = df
     return _cache[name]
 
 
@@ -58,7 +84,7 @@ def load_train(name: str, n: int, strategy: str = "random", seed: int = 0,
     random:        seed 0: the n rows with the lowest ``perm`` (nested across n);
                    seed s>0: the first n rows of an independent permutation (also nested).
     recent:        the n most recent rows (NYC pickup time / Numerai date).
-    pair_balanced: NYC only. Weighted sampling without replacement with row weight
+    pair_balanced: NYC only (seed s>0 = an independent weighted draw). Weighted sampling without replacement with row weight
                    count(pickup zone, dropoff zone) ** -0.5, so each route gets roughly
                    sqrt(its share) of the context and rare routes are covered.
     boundary:      HIGGS only, an active-learning style choice that uses no labels
@@ -70,8 +96,8 @@ def load_train(name: str, n: int, strategy: str = "random", seed: int = 0,
     pool = df[df["split"] == "train"]
     if n > len(pool):
         raise ValueError(f"{name}: asked for {n} rows, pool has {len(pool)}")
-    if seed and strategy != "random":
-        raise ValueError("seeds > 0 are only defined for random selection")
+    if seed and strategy not in ("random", "pair_balanced"):
+        raise ValueError("seeds > 0 are only defined for random and pair_balanced selection")
     if n == len(pool):
         tr = pool
     elif strategy == "random":
@@ -79,13 +105,13 @@ def load_train(name: str, n: int, strategy: str = "random", seed: int = 0,
             np.random.default_rng(seed).permutation(len(pool))
         tr = pool[order < n]
     elif strategy == "recent":
-        tcol = {"nyc": "ts", "numerai": "date"}[name]
+        tcol = {"nyc": "ts", "numerai": "date"}[base(name)]
         tr = pool.sort_values([tcol, "perm"], ascending=[False, True]).iloc[:n]
     elif strategy == "pair_balanced":
-        assert name == "nyc"
+        assert base(name) == "nyc"
         pair = pool["pu_zone"].astype(np.int32) * 1000 + pool["do_zone"].astype(np.int32)
         w = pair.map(pair.value_counts()).to_numpy(np.float64) ** -0.5
-        u = np.random.default_rng(1).random(len(pool))
+        u = np.random.default_rng(1 if seed == 0 else [1, seed]).random(len(pool))
         key = np.log(u) / w  # Efraimidis-Spirakis: top-n keys = weighted sample w/o replacement
         tr = pool.iloc[np.sort(np.argpartition(-key, n)[:n])]
     elif strategy == "boundary":
@@ -101,7 +127,7 @@ def load_train(name: str, n: int, strategy: str = "random", seed: int = 0,
     assert len(tr) == n, (name, strategy, n, len(tr))
     X, y = tr[feature_cols(name)], tr["y"].to_numpy()
     if with_time:
-        return X, y, tr[{"nyc": "ts", "numerai": "date", "higgs": "perm"}[name]].to_numpy()
+        return X, y, tr[{"nyc": "ts", "numerai": "date", "higgs": "perm"}[base(name)]].to_numpy()
     return X, y
 
 
@@ -141,9 +167,9 @@ def load_test(name: str) -> tuple[pd.DataFrame, np.ndarray, np.ndarray | None]:
 
 def score(name: str, y: np.ndarray, pred: np.ndarray, dates: np.ndarray | None = None) -> dict:
     """pred: P(class 1) for classification, point prediction for regression."""
-    if name == "higgs":
+    if base(name) == "higgs":
         return {"auc": float(roc_auc_score(y, pred)), "acc": float(accuracy_score(y, pred > 0.5))}
-    if name == "nyc":
+    if base(name) == "nyc":
         err = pred - y
         return {"rmse": float(np.sqrt(np.mean(err**2))), "mae": float(np.mean(np.abs(err))),
                 "r2": float(1 - np.mean(err**2) / np.var(y))}
