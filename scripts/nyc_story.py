@@ -9,6 +9,8 @@ March test month (used to screen strategies) and April (the untouched confirmati
 - Intervals are paired 95% bootstrap intervals over pickup days (trips on the same day
   share traffic and weather, so days, not trips, are the independent units).
 - Credits per run are the price of that context with the standard 50k-row test set.
+- CatBoost (local GPU, no credits) is scored the same way as a baseline: "CatBoost 300k",
+  "CatBoost 1.1M", "CatBoost all 5.8M" (the whole Jan-Feb pool), "CatBoost 300k route-balanced".
 
 Usage: python scripts/nyc_story.py   -> results/nyc_minutes.csv, nyc_comparisons.csv,
                                       nyc_credits.png, nyc_hero.png
@@ -62,6 +64,13 @@ def candidates(month: str) -> dict[str, tuple[np.ndarray, int]]:
             for s, p in zip(SEEDS, ps):
                 out[f"300k {strat} s{s}"] = (p, cr[300_000])
             out[f"4x300k {strat} avg"] = (np.mean(ps, axis=0), 4 * cr[300_000])
+    full = common.train_pool_size("nyc")
+    for n, tag, label in ((300_000, "", "CatBoost 300k"), (1_100_000, "", "CatBoost 1.1M"),
+                          (full, "", "CatBoost all 5.8M"),
+                          (300_000, "@pair_balanced", "CatBoost 300k route-balanced")):
+        f = PREDS / f"{ds}_catboost-gpu{tag}_{n}_s0.npy"
+        if f.exists():
+            out[label] = (np.load(f), float("nan"))  # local GPU: no API credits
     return out
 
 
@@ -100,7 +109,11 @@ def main() -> None:
                              mae_rare_min=mae_min(p[rare], yte[rare]), n_rare=int(rare.sum()),
                              rmse_log=float(np.sqrt(np.mean((p - yte) ** 2)))))
         for a, b in (("300k route-balanced", "300k random"), ("300k route-balanced", "1.1M random"),
-                     ("4x300k random avg", "1.1M random"), ("4x300k route-balanced avg", "1.1M random")):
+                     ("4x300k random avg", "1.1M random"), ("4x300k route-balanced avg", "1.1M random"),
+                     # TabPFN-4 against the CatBoost baseline, and route-balancing applied to CatBoost
+                     ("300k random", "CatBoost 300k"), ("1.1M random", "CatBoost 1.1M"),
+                     ("1.1M random", "CatBoost all 5.8M"), ("300k route-balanced", "CatBoost all 5.8M"),
+                     ("CatBoost 300k route-balanced", "CatBoost 300k")):
             if a in cands and b in cands:
                 for scope, m in (("all", np.ones_like(rare)), ("rare", rare)):
                     d, lo, hi = day_bootstrap(cands[a][0], cands[b][0], yte, day, m)

@@ -20,7 +20,8 @@ from common import RESULTS, SPECS  # noqa: E402
 MODELS = {  # key prefix -> (display name, colour)
     "tabpfn-4-api": ("TabPFN-4 (API)", "#257de0"),
     "tabpfn-3.5": ("TabPFN-3.5", "#f47230"),
-    "lightgbm": ("LightGBM", "#00b894"),
+    # CatBoost's time includes its depth search + early stopping, then refit + predict
+    "catboost-gpu": ("CatBoost (GPU, tuned)", "#00b894"),
 }
 TITLES = {
     "higgs": "HIGGS: particle physics, classification\nROC AUC (higher is better)",
@@ -61,12 +62,26 @@ def style(ax) -> None:
     ax.tick_params(colors=TEXT2, labelsize=9)
 
 
+def label_ends(ax, ends, gap_pt: float = 11) -> None:
+    """Value labels at line ends (the legend names the models), nudged apart vertically if they collide."""
+    ax.get_ylim()  # settle autoscaling before converting to display units
+    px = ax.figure.dpi / 72
+    pts = sorted((ax.transData.transform((x, y))[1] / px, x, y, t) for x, y, t in ends)
+    placed = []
+    for ydisp, x, y, t in pts:
+        target = max(ydisp, placed[-1] + gap_pt) if placed else ydisp
+        placed.append(target)
+        ax.annotate(t, (x, y), xytext=(7, target - ydisp), textcoords="offset points",
+                    va="center", fontsize=8, color=TEXT)
+
+
 def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
     datasets = [d for d in ["higgs", "nyc", "numerai"] if d in set(df.dataset)]
     fig, axes = plt.subplots(1, len(datasets), figsize=(5.2 * len(datasets), 4.2), squeeze=False)
     for ax, name in zip(axes[0], datasets):
         sub = df[df.dataset == name]
         col = value if value != "metric" else SPECS[name].metric
+        ends = []  # (x, y, text) of each line's last point, labelled after all lines are drawn
         for fam, (label, color) in MODELS.items():
             # scaling curves use plain random samples only; selection strategies (model "...@x") are compared elsewhere
             s = sub[(sub.family == fam) & (sub.seed == 0) & ~sub.model.str.contains("@")].sort_values("n_train")
@@ -76,17 +91,18 @@ def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
             ax.plot(s.n_train, s[col], color=color, linewidth=2, solid_capstyle="round",
                     marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5,
                     label=label, zorder=3)
-            last = s.iloc[-1]  # direct label at the line end, in text ink
-            ax.annotate(f"{label}\n{last[col]:.4g}", (last.n_train, last[col]),
-                        xytext=(8, 0), textcoords="offset points", va="center",
-                        fontsize=8, color=TEXT)
+            last = s.iloc[-1]
+            ends.append((last.n_train, last[col], f"{last[col]:.4g}"))
         style(ax)
         if value == "fit_predict_s":
             ax.set_yscale("log")
+            ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.yaxis.set_minor_formatter(FuncFormatter(lambda *_: ""))
+        ax.margins(x=0.25)
+        label_ends(ax, ends)
         ax.set_title(TITLES[name] if value == "metric" else ylabel_fn(name),
                      fontsize=10, color=TEXT, loc="left")
         ax.set_xlabel("training rows in context", fontsize=9, color=TEXT2)
-        ax.margins(x=0.25)
     axes[0][0].legend(frameon=False, fontsize=8, loc="best")
     fig.tight_layout()
     fig.savefig(RESULTS / fname, dpi=150, facecolor="white")
@@ -116,7 +132,8 @@ if __name__ == "__main__":
     df = load()
     curve_plot(df, "metric", "scaling_accuracy.png", None)
     curve_plot(df, "fit_predict_s", "scaling_runtime.png",
-               lambda n: f"{n}: wall-clock fit + predict (s)\n50k test rows")
+               lambda n: f"{n}: wall-clock seconds, fit + predict 50k test rows\n"
+                         "(CatBoost: includes its depth search and early stopping)")
     md = table(df)
     (RESULTS / "summary.md").write_text("# Results (value, wall-clock seconds)\n" + md + "\n")
     print(md)
