@@ -38,8 +38,8 @@
  {
   "scene": "routes",
   "who": "juniper",
-  "text": "From 100k to 1.1M rows, errors on rare routes fall 16%. On the busiest routes: under 1%.",
-  "say": "From a hundred thousand to one point one million rows, errors on rare routes fall sixteen percent. On the busiest routes, less than one percent."
+  "text": "From 100k to 1.1M rows, errors on rare routes fall about 17%. On the busiest routes: about 1%.",
+  "say": "From a hundred thousand to one point one million rows, errors on rare routes fall about seventeen percent. On the busiest routes, about one percent."
  },
  {
   "scene": "routes",

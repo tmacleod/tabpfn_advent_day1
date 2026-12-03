@@ -13,7 +13,7 @@ import soundfile as sf
 
 HERE = Path(__file__).parent
 BUILD = HERE / "build"
-TAIL_S = 1.0  # the scene ends with a 1 s fade after the last line
+TAIL_S = 3.5  # credits card after the last line (matches explainer.TAIL_S)
 
 
 def main() -> None:
