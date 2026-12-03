@@ -17,7 +17,7 @@ import time
 import lightgbm as lgb
 import numpy as np
 
-from common import SPECS, done, load_test, load_train, save_result, score, train_pool_size
+from common import SPECS, base, done, load_test, load_train, save_result, score, train_pool_size
 
 SIZES = [10_000, 30_000, 100_000, 300_000, 1_100_000, 3_000_000, 10_000_000]
 LEAVES = (63, 255, 1023)
@@ -26,6 +26,7 @@ NUMERAI_PURGE_DATES = 13
 
 def validation_split(name: str, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Boolean masks (fit, val) over the n training rows."""
+    name = base(name)  # NYC variants (nyc_air, ...) split like NYC
     if name == "higgs":
         va = np.random.default_rng(0).random(len(t)) < 0.1
         return ~va, va
