@@ -4,22 +4,26 @@
 
 ![300k well-chosen taxi trips beat 1.1M random ones on April 2024 trips](results/nyc_hero.png)
 
-**The use case:** you book a yellow cab in New York. How long will the ride take? We give TabPFN-4 trips from January and February 2024 as its context and ask it for the duration of trips it has never seen: every trip of **March 2024**, and then every trip of **April 2024**, a month we did not look at while choosing the method.
+**The use case:** you book a yellow cab in New York. How long will the ride take? We give TabPFN-4 trips from January and February 2024 as its context and ask it for the duration of trips it has never seen: 50,000 trips sampled from **March 2024**, and 50,000 from **April 2024**, a month we did not look at while choosing the method.
 
 There are 5.8 million training trips, more than the 1.1M rows this account lets TabPFN-4 hold in one context. So the practical question becomes: **when the data is bigger than the context, which rows do you put in?**
 
 ## Findings
 
-1. **Choosing the rows beats adding rows.** A 300k context that samples each pickup-dropoff route in proportion to the square root of its popularity ("route-balanced") gives better ETAs than a random 1.1M context, **at 1/9 of the API credits**. On April 2024 trips:
+**What did the extra rows buy?** On NYC, going from 300k to 1.1M random trips cut April's ETA error on rare routes by 0.65 min (10.10 → 9.44), and on all trips by only 0.03 min, for 8.7× the credits. Choosing the 300k trips by route instead cut the rare-route error by 1.74 min at no extra cost. On airport trips, the extra rows bought nothing ([below](#full-set-vs-sample-the-airport-cohort)).
+
+1. **Choosing the rows beats adding rows.** A 300k context that samples each pickup-dropoff route in proportion to the square root of its popularity ("route-balanced") gives better ETAs than a random 1.1M context, **at 1/9 of the API credits**. On April 2024 trips (mean absolute error):
    - every trip: **3.90 vs 3.97 min** mean error (−0.07 min, 95% interval −0.10 to −0.04);
    - rare routes (fewer than 60 Jan-Feb trips): **8.35 vs 9.44 min** (−1.09 min, interval −1.39 to −0.82).
 
-   The result is not a lucky sample: four independent route-balanced draws score 8.25-8.35 min on April's rare routes, four random draws score 9.59-10.29. And it is not a TabPFN quirk: the same 300k route-balanced sample also helps a tuned CatBoost model (−0.15 min on all April trips, −2.75 min on rare routes).
+   On March, the month used to choose the method, the rare-route gain is similar (−0.91 min, interval −1.16 to −0.67) but on all trips the two tie (+0.03 min, interval −0.02 to +0.09).
+
+   The result is not a lucky sample: four independent route-balanced draws score 8.25-8.35 min on April's rare routes, four random 300k draws score 9.59-10.29. And it is not a TabPFN quirk: the same 300k route-balanced sample also helps a tuned CatBoost model (−0.15 min on all April trips, −2.75 min on rare routes).
 2. **TabPFN-4 with 1.1M rows beats a tuned CatBoost trained on all 5.8M trips.** On NYC its mean error is lower by 0.09 min in March and 0.07 min in April (intervals −0.14 to −0.04 and −0.10 to −0.05), and by about 1 min on rare routes. TabPFN-4's 300k route-balanced context beats CatBoost on all 5.8M trips by 2.0 min on rare routes, in both months. On HIGGS, TabPFN-4 at 1.1M rows (AUC 0.8577) matches CatBoost on all 10.5M events (0.8576); at the same 1.1M rows CatBoost reaches 0.8406.
-3. **More rows keep helping where the data has a long tail.** From 10k to 1.1M random rows TabPFN-4 improves on all three full datasets, and none has levelled off at the 1.1M cap. On NYC, the gain sits in the long tail: from 100k to 1.1M rows the error on rare routes falls 16.5%, on the busiest routes 0.9%.
-4. **...and stop helping where it doesn't.** Trips from the two airports (JFK, LaGuardia) form a simple, dense problem: TabPFN-4 does as well with **30k** of those trips as with **all 424,174** of them (slightly better, in fact), in March and in April. This is also where the tree model catches up: CatBoost keeps improving up to the whole cohort and ends level in March (RMSE 0.268 vs TabPFN-4's 0.265) and ahead in April (0.291 vs 0.296).
+3. **More rows keep helping where the data has a long tail.** From 10k to 1.1M random rows 1.1M gives TabPFN-4's best score on all three full datasets (Numerai's curve is noisy below 300k), and none has clearly levelled off at the 1.1M cap. On NYC, the gain sits in the long tail: from 100k to 1.1M rows the error on rare routes falls 16.5%, on the busiest routes 0.9%.
+4. **...and stop helping where it doesn't.** Trips from the two airports (JFK, LaGuardia) form a simple, dense problem: TabPFN-4 does as well with **30k** of those trips as with **all 424,174** of them (slightly better, in fact), in March and in April. This is also where the tree model catches up: CatBoost keeps improving up to the whole cohort and ends level in March (RMSE 0.268 vs TabPFN-4's 0.265) and ahead in April (0.291 vs 0.295).
 5. **Not every selection rule helps.** "Most recent rows" is worse than random on NYC and on Numerai. An active-learning rule on HIGGS (add the rows a quick model is least sure about) ties random (AUC 0.8499 vs 0.8500).
-6. **Several small contexts are a cheap stand-in for one large one.** Averaging four random 300k contexts slightly beats a single 1.1M context on all April trips (−0.03 min) and ties it on rare routes, for 46% of the credits; averaging four route-balanced 300k contexts beats it by 0.09 min overall and 1.26 min on rare routes.
+6. **Several small contexts are a cheap stand-in for one large one.** Averaging four random 300k contexts slightly beats a single 1.1M context on all April trips (−0.03 min) and ties it on rare routes (+0.16 min, interval −0.06 to +0.36; in March it is 0.32 min worse), for 46% of the credits; averaging four route-balanced 300k contexts beats it by 0.09 min overall and 1.26 min on rare routes.
 7. **TabPFN-4 vs TabPFN-3.5:** TabPFN-4 is ahead at every size we ran both (HIGGS, NYC and Numerai at 10k-100k rows; NYC at 300k). TabPFN-3.5 at 300k rows did not run on HIGGS or Numerai on our 32 GB GPU (see [runtime](#runtime-hardware-and-cost)), while TabPFN-4 handles 1.1M rows on Prior Labs' servers in under a minute.
 
 ## Datasets
@@ -31,7 +35,7 @@ All three are public and bigger than the 1.1M-row context, so every size is a re
 | [NYC yellow taxi 2024](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) | ETA at booking time, regression on log(duration) | 5.8M trips, Jan + Feb | pickup and dropoff zone, time, weekday, vendor, passengers | 50k March trips; 50k April trips (confirmation) | RMSE of log duration; mean error in minutes |
 | ↳ airport cohort | same, pickups at JFK or LaGuardia only | 424,174 trips (the whole cohort fits) | same | 50k March / 50k April airport pickups | same |
 | [HIGGS](https://archive.ics.uci.edu/dataset/280/higgs) | particle physics, binary classification | 10.5M events | 28 numeric | 50k from the standard last-500k split | ROC AUC |
-| [Numerai v6](https://numer.ai/data) | stock-return ranking, regression | 3.6M rows, 2003-2016 | 101 (the "small" set) | 500 stocks × 100 weekly dates, 2017-2018, 13-week embargo | mean per-date Spearman corr |
+| [Numerai v6](https://numer.ai/data) | stock-return ranking, regression | 3.6M rows, 2003-2016 | 101 (the "small" set) | 500 stocks × 100 weekly dates, 2017-2018; the first 5 are not scored, completing a 13-week embargo (95 scored dates) | mean per-date Spearman corr |
 
 ## Results
 
@@ -39,7 +43,7 @@ All three are public and bigger than the 1.1M-row context, so every size is a re
 
 ![accuracy vs training rows](results/scaling_accuracy.png)
 
-| rows in context | HIGGS AUC ↑<br>TabPFN-4 / 3.5 / CatBoost | NYC RMSE ↓<br>TabPFN-4 / 3.5 / CatBoost | Numerai corr ↑<br>TabPFN-4 / 3.5 / CatBoost |
+| rows in context | HIGGS AUC ↑<br>TabPFN-4 / 3.5 / CatBoost | NYC (March) RMSE of log duration ↓<br>TabPFN-4 / 3.5 / CatBoost | Numerai corr ↑<br>TabPFN-4 / 3.5 / CatBoost |
 |---:|---|---|---|
 | 10k | 0.820 / 0.814 / 0.780 | 0.394 / 0.406 / 0.459 | −0.001 / −0.016 / 0.004 |
 | 30k | 0.834 / 0.826 / 0.801 | 0.377 / 0.380 / 0.416 | 0.011 / −0.007 / 0.004 |
@@ -78,6 +82,18 @@ In minutes, route-balancing helps CatBoost as much as TabPFN-4 (rare routes: −
 
 Route-balanced sampling and the 60-trip "rare" threshold were chosen on March; April was scored once, afterwards. Intervals are paired 95% bootstrap intervals over pickup days ([`results/nyc_comparisons.csv`](results/nyc_comparisons.csv)).
 
+### Full set vs sample: the airport cohort
+
+The airport pickups are the one NYC slice small enough for TabPFN-4 to hold every training trip, so they are our direct full-set vs sample comparison (RMSE of log duration, lower is better):
+
+| context | rows | credits | wall-clock | March | April |
+|---|---:|---:|---:|---:|---:|
+| TabPFN-4, sample | 30,000 | 12,000 | 7 s | **0.265** | 0.295 |
+| TabPFN-4, full set | 424,174 | 136,075 | 11 s | 0.268 | 0.299 |
+| CatBoost (local GPU), full set | 424,174 | – | 67 s | 0.268 | **0.291** |
+
+11× the credits bought nothing here: the 30k sample is as good as the full set in both months. A dense problem with few distinct routes is already covered by a small context; CatBoost, by contrast, keeps improving up to the full set.
+
 ### Runtime, hardware and cost
 
 | | HIGGS | NYC | Numerai |
@@ -94,7 +110,7 @@ Route-balanced sampling and the 60-trip "rare" threshold were chosen on March; A
 ² Measured while other jobs shared the machine; a re-run on an idle machine crashed the GPU driver, so this is the only timing we have.
 ³ Fast because early stopping kept only 29 trees; see the Numerai note above.
 
-TabPFN-4 runs on Prior Labs' hosted GPUs; its wall-clock includes the upload and the network. Credits grow roughly with the square of the context size (12k at ≤100k rows, ~62-72k at 300k, ~540-570k at 1.1M), which is why choosing 300k good rows instead of 1.1M random ones matters: it is the difference between ~80 and ~9 experiments per monthly 5M-credit allowance.
+TabPFN-4 runs on Prior Labs' hosted GPUs; its wall-clock includes the upload and the network. Credits grow faster than the context (12k at ≤100k rows, ~62-72k at 300k, ~540-570k at 1.1M: 8.7× the credits for 3.7× the rows on NYC), which is why choosing 300k good rows instead of 1.1M random ones matters: it is the difference between ~80 and ~9 experiments per monthly 5M-credit allowance.
 
 ## Method notes
 
@@ -102,17 +118,17 @@ TabPFN-4 runs on Prior Labs' hosted GPUs; its wall-clock includes the upload and
 - **Nested samples.** The 100k random sample is inside the 300k sample, which is inside the 1.1M sample, so the curves show the effect of adding rows, not of drawing a new sample. Repeat seeds draw independent samples.
 - **One estimator.** All TabPFN runs use `n_estimators=1` to fit the credit budget; the model's own random seed is fixed, and seeds vary only the sample.
 - **Route-balanced sampling** (NYC): weighted sampling without replacement, weight = (trips on the row's pickup-dropoff route)^−½, so a route with 100× the trips gets 10× the rows. Uses only the training months.
-- **Context cap.** This account caps TabPFN-4 at 1.1M training rows; the 10M-row regime the challenge mentions was out of reach. The price quote for a full 10M-row HIGGS context equals the 1.1M price, so it would be a single extra run if the cap is lifted.
-- **CatBoost baseline** (`scripts/run_gbdt_gpu.py`), tuned the same way at every size: hold out the latest 10% of the sample by time (NYC, Numerai; Numerai also purges the 13 weeks before it) or a random 10% (HIGGS); try depth 6, 8 and 10 at learning rate 0.1 with early stopping (100 rounds, at most 5,000 trees); refit the best depth and tree count on all n rows. Zones, weekday and vendor are native categorical features. On HIGGS at 10M rows and above the search hit the 5,000-tree cap, so those two points slightly undersell CatBoost. Runs on the same RTX 5090, with CatBoost's GPU memory capped at 50%.
+- **Context cap.** This account caps TabPFN-4 at 1.1M training rows; the 10M-row regime the challenge mentions was out of reach. The price stops growing at about 1M rows: the quote for a full 10M-row HIGGS context equals the 1.1M price, so that run would cost one more ~550k-credit call if the cap were lifted.
+- **CatBoost baseline** (`scripts/run_gbdt_gpu.py`), tuned the same way at every size: hold out the latest 10% of the sample by time (NYC, Numerai; Numerai also purges the 13 weeks before it) or a random 10% (HIGGS); try depth 6, 8 and 10 at learning rate 0.1 with early stopping (100 rounds, at most 5,000 trees); refit the best depth and tree count on all n rows. Zones, weekday and vendor are native categorical features. On HIGGS the 10M- and 10.5M-row runs hit the 5,000-tree cap, so they slightly undersell CatBoost. Runs on the same RTX 5090, with CatBoost's GPU memory capped at 50%.
 - **What we did not do:** no hyperparameter search or feature engineering for TabPFN, and only the light search above for CatBoost; the NYC features are only what is known at booking time. We dropped XGBoost and LightGBM to keep the run time down: a second tree model would not change the story.
 
 ## Reproduce
 
 ```bash
-uv venv .venv && uv pip install -r requirements.txt
+uv venv .venv && uv pip install -r requirements.txt && source .venv/bin/activate
 bash scripts/download_data.sh            # ~5 GB of public raw data (HIGGS, NYC Jan-Apr 2024, Numerai v6)
-python scripts/prepare_data.py           # -> data/proc/*.parquet
-python scripts/make_report.py            # every table and figure from saved predictions: no API calls, no credits
+python scripts/prepare_data.py           # -> data/proc/*.parquet (the report needs the test labels)
+python scripts/make_report.py            # every table and figure from saved predictions: no GPU, no API calls, no credits
 ```
 
 Every run appended one JSON line to [`results/runs.jsonl`](results/runs.jsonl) and saved its test predictions under `results/preds/`, which is why the last command needs no model. To rerun the experiments themselves:
