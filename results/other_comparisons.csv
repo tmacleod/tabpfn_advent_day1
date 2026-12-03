@@ -1,0 +1,15 @@
+dataset,a,b,measure,diff,ci_lo,ci_hi
+higgs,TabPFN-4 1.1M,"CatBoost light search, 1.1M",AUC(b) - AUC(a),-0.01714094225357754,-0.018957116190254066,-0.015231630607180562
+higgs,TabPFN-4 1.1M,"CatBoost slower search, 1.1M",AUC(b) - AUC(a),-0.014511724003642867,-0.01622058272350512,-0.012822264266246866
+higgs,TabPFN-4 1.1M,"CatBoost light search, all 10.5M",AUC(b) - AUC(a),-0.00013749115295957903,-0.0017662649652289363,0.0014635775246275222
+higgs,TabPFN-4 1.1M,"CatBoost slower search, all 10.5M",AUC(b) - AUC(a),0.003940692957274061,0.0022776991305294785,0.00561060207870138
+numerai,TabPFN-4 1.1M,"CatBoost Numerai settings, 1.1M","corr(b) - corr(a), per week",-0.0018606743000782338,-0.012445418006902123,0.008217604218702133
+numerai,TabPFN-4 1.1M,"CatBoost Numerai settings, 3M","corr(b) - corr(a), per week",0.00025035124288542065,-0.009757924207702646,0.009977682722205146
+numerai,TabPFN-4 1.1M,"CatBoost Numerai settings, all 3.6M","corr(b) - corr(a), per week",0.00241635421461157,-0.007244869887425853,0.011953610910109
+numerai,"CatBoost Numerai settings, 1.1M","CatBoost Numerai settings, all 3.6M","corr(b) - corr(a), per week",0.004277028514689805,9.254665494583891e-05,0.008302332874792423
+airport March,TabPFN-4 all 424k,TabPFN-4 30k,"MAE(b) - MAE(a), minutes",-0.110111875,-0.2318891287085866,-0.0009547128925913317
+airport March,TabPFN-4 30k,CatBoost all 424k,"MAE(b) - MAE(a), minutes",0.047393125,-0.18756719541722233,0.24692312911255318
+airport March,TabPFN-4 all 424k,CatBoost all 424k,"MAE(b) - MAE(a), minutes",-0.06271875,-0.36447543160739176,0.16975450543582463
+airport April,TabPFN-4 all 424k,TabPFN-4 30k,"MAE(b) - MAE(a), minutes",-0.122255,-0.19384419185170265,-0.055003706904978356
+airport April,TabPFN-4 30k,CatBoost all 424k,"MAE(b) - MAE(a), minutes",-0.145045,-0.22653229246994547,-0.07375702993078759
+airport April,TabPFN-4 all 424k,CatBoost all 424k,"MAE(b) - MAE(a), minutes",-0.2673,-0.3370986020753913,-0.1974205128345769

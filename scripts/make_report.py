@@ -1,7 +1,8 @@
 """Rebuild every table and figure in results/ from runs.jsonl and saved predictions.
 
 Spends no credits and calls no model: scaling curves + summary.md here, then the NYC
-route-popularity analysis (analyze_routes.py) and minutes/credits story (nyc_story.py).
+route-popularity analysis (analyze_routes.py), minutes/credits story (nyc_story.py) and the
+remaining paired intervals (significance.py -> other_comparisons.csv).
 
 Usage: python scripts/make_report.py
 """
@@ -22,6 +23,8 @@ MODELS = {  # key prefix -> (display name, colour)
     "tabpfn-3.5": ("TabPFN-3.5", "#f47230"),
     # CatBoost's time includes its depth search + early stopping, then refit + predict
     "catboost-gpu": ("CatBoost (GPU, light search)", "#00b894"),
+    # same model, slower search (lr 0.03, up to 30k trees), full pools + HIGGS 1.1M: same hue, hollow + dashed
+    "catboost-slow-gpu": ("CatBoost (GPU, slower search)", "#00b894"),
     # Numerai only: Numerai's example-model settings translated to CatBoost (lr 0.01, 2000 trees, depth 5, rsm 0.1); no search
     "catboost-preset-cpu": ("CatBoost, Numerai example settings", "#f2a600"),
 }
@@ -73,8 +76,11 @@ def label_ends(ax, ends, gap_pt: float = 11) -> None:
     for ydisp, x, y, t in pts:
         target = max(ydisp, placed[-1] + gap_pt) if placed else ydisp
         placed.append(target)
-        ax.annotate(t, (x, y), xytext=(7, target - ydisp), textcoords="offset points",
-                    va="center", fontsize=8, color=TEXT)
+        moved = target - ydisp > 2  # a nudged label gets a thin leader line back to its point
+        ax.annotate(t, (x, y), xytext=(10 if moved else 7, target - ydisp), textcoords="offset points",
+                    va="center", fontsize=8, color=TEXT,
+                    arrowprops=dict(arrowstyle="-", color=TEXT2, linewidth=0.6, shrinkA=1, shrinkB=4)
+                    if moved else None)
 
 
 def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
@@ -90,8 +96,11 @@ def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
             s = s.dropna(subset=[col])
             if s.empty:
                 continue
+            hollow = fam == "catboost-slow-gpu"
             ax.plot(s.n_train, s[col], color=color, linewidth=2, solid_capstyle="round",
-                    marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5,
+                    linestyle="--" if hollow else "-", marker="o", markersize=7,
+                    markerfacecolor="white" if hollow else color,
+                    markeredgecolor=color if hollow else "white", markeredgewidth=1.5 if not hollow else 2,
                     label=label, zorder=3)
             last = s.iloc[-1]
             v = last[col]
@@ -143,8 +152,10 @@ if __name__ == "__main__":
     md = table(df)
     (RESULTS / "summary.md").write_text("# Results (value, wall-clock seconds)\n" + md + "\n")
     print(md)
-    # the NYC deep-dives, also from saved predictions only
+    # the NYC deep-dives and the remaining paired intervals, also from saved predictions only
     import analyze_routes
     import nyc_story
+    import significance
     analyze_routes.main()
     nyc_story.main()
+    significance.main()
