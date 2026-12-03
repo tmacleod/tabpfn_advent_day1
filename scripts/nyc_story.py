@@ -13,7 +13,8 @@ March test month (used to screen strategies) and April (the untouched confirmati
   "CatBoost 1.1M", "CatBoost all 5.8M" (the whole Jan-Feb pool), "CatBoost 300k route-balanced".
 
 Usage: python scripts/nyc_story.py   -> results/nyc_minutes.csv, nyc_comparisons.csv,
-                                      nyc_credits.png, nyc_hero.png
+                                      nyc_rider.csv, nyc_rider_comparisons.csv,
+                                      nyc_credits.png, nyc_hero.png, nyc_rider.png
 """
 import json
 
@@ -29,6 +30,9 @@ from analyze_routes import route_key  # noqa: E402
 from make_report import GRID, TEXT, TEXT2, rows_fmt  # noqa: E402
 
 RARE = 60  # a route is rare if fewer than this many Jan-Feb trips share it
+LATE = (2, 5, 10)  # "rider's view": share of ETAs off by more than this many minutes (all shown, none picked)
+RARE_N: dict[str, int] = {}  # month -> number of rare-route test trips, filled by main()
+RIDER_RUNS = ("300k random", "1.1M random", "300k route-balanced", "CatBoost all 5.8M")
 PREDS = common.RESULTS / "preds"
 SEEDS = (0, 1, 2, 3)
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"  # palette slots 1-4, fixed order
@@ -81,8 +85,13 @@ def mae_min(p: np.ndarray, y: np.ndarray) -> float:
 def day_bootstrap(a: np.ndarray, b: np.ndarray, y: np.ndarray, day: np.ndarray, mask: np.ndarray,
                   reps: int = 2000) -> tuple[float, float, float]:
     """MAE(a) - MAE(b) in minutes on ``mask`` rows, with a 95% interval resampling days."""
-    ea = np.abs(np.exp(a) - np.exp(y)) / 60
-    eb = np.abs(np.exp(b) - np.exp(y)) / 60
+    return paired_day_bootstrap(np.abs(np.exp(a) - np.exp(y)) / 60, np.abs(np.exp(b) - np.exp(y)) / 60,
+                                day, mask, reps)
+
+
+def paired_day_bootstrap(ea: np.ndarray, eb: np.ndarray, day: np.ndarray, mask: np.ndarray,
+                         reps: int = 2000) -> tuple[float, float, float]:
+    """mean(ea) - mean(eb) over ``mask`` rows (any per-trip loss), 95% interval resampling days."""
     days = np.unique(day[mask])
     per = pd.DataFrame({"d": day[mask], "a": ea[mask], "b": eb[mask]}).groupby("d").agg(["sum", "count"])
     sa, sb, cnt = per[("a", "sum")].to_numpy(), per[("b", "sum")].to_numpy(), per[("a", "count")].to_numpy()
@@ -97,17 +106,31 @@ def main() -> None:
     pool = common._frame("nyc")
     pool = pool[pool["split"] == "train"]
     counts = pd.Series(route_key(pool)).value_counts()
-    rows, comparisons = [], []
+    rows, comparisons, rider, rider_cmp = [], [], [], []
     for month in ("March", "April"):
         ds = "nyc" if month == "March" else "nyc_apr"
         Xte, yte, _ = common.load_test(ds)
         rare = pd.Series(route_key(Xte)).map(counts).fillna(0).to_numpy() < RARE
+        RARE_N[month] = int(rare.sum())
         day = Xte["day"].to_numpy()
         cands = candidates(month)
         for label, (p, cr) in cands.items():
             rows.append(dict(month=month, run=label, credits=cr, mae_all_min=mae_min(p, yte),
                              mae_rare_min=mae_min(p[rare], yte[rare]), n_rare=int(rare.sum()),
                              rmse_log=float(np.sqrt(np.mean((p - yte) ** 2)))))
+        for run in RIDER_RUNS:
+            if run in cands:
+                e = np.abs(np.exp(cands[run][0]) - np.exp(yte)) / 60
+                for scope, m in (("all", np.ones_like(rare)), ("rare", rare)):
+                    rider.append(dict(month=month, run=run, scope=scope,
+                                      **{f"off_gt_{t}min": float((e[m] > t).mean()) for t in LATE}))
+        if {"300k route-balanced", "1.1M random"} <= set(cands):
+            ea, eb = (np.abs(np.exp(cands[r][0]) - np.exp(yte)) / 60 for r in ("300k route-balanced", "1.1M random"))
+            for t in LATE:
+                for scope, m in (("all", np.ones_like(rare)), ("rare", rare)):
+                    d, lo, hi = paired_day_bootstrap((ea > t).astype(float), (eb > t).astype(float), day, m)
+                    rider_cmp.append(dict(month=month, a="300k route-balanced", b="1.1M random",
+                                          threshold_min=t, scope=scope, diff_share=d, ci_lo=lo, ci_hi=hi))
         for a, b in (("300k route-balanced", "300k random"), ("300k route-balanced", "1.1M random"),
                      ("4x300k random avg", "1.1M random"), ("4x300k route-balanced avg", "1.1M random"),
                      # TabPFN-4 against the CatBoost baseline, and route-balancing applied to CatBoost
@@ -127,8 +150,60 @@ def main() -> None:
         print(res.round(3).to_string(index=False))
         print("\nMAE(a) - MAE(b), minutes, paired 95% interval over pickup days (negative = a is better)")
         print(cmp.round(3).to_string(index=False))
+    rid = pd.DataFrame(rider)
+    rid.to_csv(common.RESULTS / "nyc_rider.csv", index=False)
+    rcmp = pd.DataFrame(rider_cmp)
+    rcmp.to_csv(common.RESULTS / "nyc_rider_comparisons.csv", index=False)
+    with pd.option_context("display.width", 200):
+        print("\nShare of ETAs off by more than t minutes")
+        print(rid.round(3).to_string(index=False))
+        print(rcmp.round(3).to_string(index=False))
     plot(res)
     plot_hero(res)
+    plot_rider(rid)
+
+
+def plot_rider(rid: pd.DataFrame, month: str = "April") -> None:
+    """Rider's view: how often the ETA is off by more than 2, 5 and 10 minutes on rare routes."""
+    sub = rid[(rid.month == month) & (rid.scope == "rare")].set_index("run")
+    allt = rid[(rid.month == month) & (rid.scope == "all")].set_index("run")
+    rows = [(r, c, lab) for r, c, lab in (
+        ("300k random", BLUE, "TabPFN-4, 300k random trips"),
+        ("1.1M random", BLUE, "TabPFN-4, 1.1M random trips"),
+        ("300k route-balanced", ORANGE, "TabPFN-4, 300k route-balanced trips"),
+        ("CatBoost all 5.8M", AQUA, "CatBoost, all 5.8M trips")) if r in sub.index]
+    if len(rows) < 3:
+        return
+    fig, axes = plt.subplots(1, len(LATE), figsize=(12, 3.3), sharey=True)
+    for ax, t in zip(axes, LATE):
+        col = f"off_gt_{t}min"
+        for y, (run, color, _) in enumerate(rows):
+            v = sub.loc[run, col]
+            ax.scatter(v, y, s=90, color=color, edgecolor="white", linewidth=2, zorder=3)
+            ax.annotate(f"{v:.0%}", (v, y), xytext=(0, 11), textcoords="offset points",
+                        ha="center", fontsize=9, color=TEXT)
+        ax.set_title(f"off by more than {t} min", fontsize=10, color=TEXT, loc="left")
+        ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{x:.0%}"))
+        ax.grid(True, axis="x", color=GRID)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
+        ax.spines["bottom"].set_color(GRID)
+        ax.tick_params(colors=TEXT2, labelsize=8, length=0)
+        lo, hi = ax.get_xlim()
+        ax.set_xlim(lo - 0.12 * (hi - lo), hi + 0.12 * (hi - lo))
+    axes[0].set_yticks(range(len(rows)))
+    axes[0].set_yticklabels([lab for _, _, lab in rows], fontsize=9, color=TEXT)
+    axes[0].set_ylim(len(rows) - 0.5, -0.7)
+    fig.suptitle(f"Rider's view, {month} 2024 rare-route trips: how often is the ETA badly off?",
+                 fontsize=11, color=TEXT, x=0.01, ha="left")
+    five = allt["off_gt_5min"]
+    fig.text(0.01, 0.885, f"share of the {RARE_N[month]:,} test trips on rare routes whose ETA misses by more than "
+             "the threshold (lower is better). Across all trips the four contexts stay within "
+             f"{five.min():.0%}-{five.max():.0%} off by more than 5 min.", fontsize=8, color=TEXT2, ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(common.RESULTS / "nyc_rider.png", dpi=150, facecolor="white")
+    plt.close(fig)
 
 
 def plot_hero(res: pd.DataFrame, month: str = "April") -> None:

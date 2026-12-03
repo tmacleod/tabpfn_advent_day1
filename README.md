@@ -14,7 +14,8 @@ There are 5.8 million training trips, more than the 1.1M rows this account lets 
 
 1. **Choosing the rows beats adding rows.** A 300k context that samples each pickup-dropoff route in proportion to the square root of its popularity ("route-balanced") gives better ETAs than a random 1.1M context, **at 1/9 of the API credits**. On April 2024 trips (mean absolute error):
    - every trip: **3.90 vs 3.97 min** mean error (−0.07 min, 95% interval −0.10 to −0.04);
-   - rare routes (fewer than 60 Jan-Feb trips): **8.35 vs 9.44 min** (−1.09 min, interval −1.39 to −0.82).
+   - rare routes (fewer than 60 Jan-Feb trips): **8.35 vs 9.44 min** (−1.09 min, interval −1.39 to −0.82);
+   - for a rider on a rare route, the ETA misses by more than 10 minutes on **25% vs 29%** of trips (−3.8 points, interval −5.3 to −2.2; [rider's view](#the-riders-view)).
 
    On March, the month used to choose the method, the rare-route gain is similar (−0.91 min, interval −1.16 to −0.67) but on all trips the two tie (+0.03 min, interval −0.02 to +0.09).
 
@@ -94,6 +95,12 @@ The airport pickups are the one NYC slice small enough for TabPFN-4 to hold ever
 
 11× the credits bought nothing here: the 30k sample is slightly *better* than the full set in both months (−0.11 min in March, interval −0.23 to −0.001; −0.12 min in April, −0.19 to −0.05). CatBoost on the full set ties the 30k sample in March (+0.05, −0.19 to +0.25) and beats it in April (−0.15, −0.23 to −0.07). A dense problem with few distinct routes is already covered by a small context; CatBoost, by contrast, keeps improving up to the full set.
 
+### The rider's view
+
+![share of rare-route ETAs off by more than 2, 5 and 10 minutes](results/nyc_rider.png)
+
+Mean error hides what a rider feels: how often the ETA is badly wrong. On April's rare-route trips, route-balancing cuts the share of ETAs that miss by more than 2, 5 and 10 minutes at every threshold, against the 1.1M random context (−2.1, −5.4 and −3.8 points; every 95% day-bootstrap interval excludes zero, and the same holds in March). All three thresholds are shown; none was picked. Across all trips the contexts barely differ (23-24% of ETAs off by more than 5 min). Numbers: [`results/nyc_rider.csv`](results/nyc_rider.csv), intervals: [`results/nyc_rider_comparisons.csv`](results/nyc_rider_comparisons.csv).
+
 ### Runtime, hardware and cost
 
 | | HIGGS | NYC | Numerai |
@@ -153,5 +160,5 @@ python scripts/run_tabpfn_api.py nyc_air 30000 424174 --eval nyc_air,nyc_air_apr
 | `scripts/common.py` | data access, row-selection strategies, test sets, metrics |
 | `scripts/run_tabpfn_api.py`, `run_tabpfn_local.py`, `run_gbdt_gpu.py` | the model runners: TabPFN-4 (API), TabPFN-3.5 (local GPU), CatBoost (local GPU) |
 | `scripts/run_lgbm.py` | training sizes and the validation split shared with `run_gbdt_gpu.py` (its LightGBM runner is not used in the results) |
-| `scripts/make_report.py`, `analyze_routes.py`, `nyc_story.py` | tables and figures, from saved predictions |
+| `scripts/make_report.py`, `analyze_routes.py`, `nyc_story.py` | tables and figures (incl. the rider's view), from saved predictions |
 | `results/` | `runs.jsonl` (one line per run), predictions, figures, `summary.md` |
