@@ -10,7 +10,7 @@ There are 5.8 million training trips, more than the 1.1M rows this account lets 
 
 ## Findings
 
-**What did the extra rows buy?** It depends on the data, and the four datasets cover four answers:
+**What did the extra rows buy?** It depends on the data. Our three datasets, plus the airport slice of NYC, give four different answers:
 - **Long tail (NYC, all trips):** going from 300k to 1.1M random trips cut April's ETA error on rare routes by 0.65 min (10.10 → 9.44) and on all trips by only 0.03 min, for 8.7× the credits. Choosing the 300k trips by route cut the rare-route error by 1.74 min at no extra cost.
 - **Dense and simple (NYC airport pickups):** nothing. 30k trips are as good as all 424,174 ([table](#full-set-vs-sample-the-airport-cohort)).
 - **Large and clean (HIGGS):** TabPFN-4 is still improving at its 1.1M cap and is far ahead of CatBoost at equal rows. But CatBoost with all 10.5M events and a slower search passes it: the clearest case for a bigger context.
@@ -60,9 +60,9 @@ All three are public and bigger than the 1.1M-row context, so every size is a re
 | 1.1M | 0.858 / – / 0.841 | **0.359** / – / 0.366 | 0.024 / – / 0.008 |
 | 3M | – / – / 0.849 | – / – / 0.363 | – / – / 0.016 |
 | full pool | – / – / 0.858 (10.5M) | – / – / 0.361 (5.8M) | – / – / 0.016 (3.6M) |
-| full pool, stronger CatBoost¹ | – / – / **0.862** | – / – / 0.361 | – / – / **0.027** |
+| full pool, stronger CatBoost† | – / – / **0.862** | – / – / 0.361 | – / – / **0.027** |
 
-¹ HIGGS and NYC: the slower search (learning rate 0.03, up to 30,000 trees); Numerai: Numerai's example-model settings (table below). ✗ = did not complete on our machine (see runtime notes); – = beyond this model's limit (TabPFN-4: the account's 1.1M-row cap). CatBoost runs a light search at every size (see method notes); on Numerai that search is weak, and a CatBoost with Numerai's example settings ties TabPFN-4 (table below). Full table with timings: [`results/summary.md`](results/summary.md).
+† HIGGS and NYC: the slower search (learning rate 0.03, up to 30,000 trees); Numerai: Numerai's example-model settings (table below). ✗ = did not complete on our machine (see runtime notes); – = beyond this model's limit (TabPFN-4: the account's 1.1M-row cap). CatBoost runs a light search at every size (see method notes); on Numerai that search is weak, and a CatBoost with Numerai's example settings ties TabPFN-4 (table below). Full table with timings: [`results/summary.md`](results/summary.md).
 
 Numerai is the hardest case: below 300k rows the correlation is close to zero and not even monotonic (30k beats 100k), and the 1.1M context is the first to stand clearly apart (0.024, Sharpe 0.52 over 95 test weeks). Our light CatBoost search is a weak baseline here: on this very noisy target, early stopping at learning rate 0.1 kept only 3 to 74 trees. So we also ran CatBoost with the settings of Numerai's example model ([`example_model.ipynb`](https://github.com/numerai/example-scripts/blob/master/numerai/example_model.ipynb): LightGBM, learning rate 0.01, 2,000 trees, depth 5, 10% of features per tree), translated to CatBoost (`rsm=0.1` samples 10% of features at each split rather than per tree), fixed in advance and run once, on the CPU:
 
@@ -71,7 +71,7 @@ Numerai is the hardest case: below 300k rows the correlation is close to zero an
 | TabPFN-4 | −0.001 | 0.010 | 0.005 | 0.016 | **0.024** | – | – |
 | CatBoost, Numerai example settings | 0.002 | 0.011 | 0.011 | 0.007 | 0.023 | 0.025 | **0.027** |
 
-With a sensible tree model, Numerai is a tie. The per-week differences between TabPFN-4 at 1.1M and this CatBoost at 1.1M (+0.002), 3M (−0.000) and all 3.6M rows (−0.002) all sit inside 95% bootstrap intervals of about ±0.010 over the 95 test weeks. The 60-day targets overlap from week to week, so even those intervals are optimistic. The rows beyond TabPFN-4's 1.1M cap are worth +0.004 to CatBoost here (interval +0.000 to +0.008): a borderline gain. On HIGGS the rows past 1.1M let CatBoost clearly overtake TabPFN-4 at its cap (finding 2); on Numerai the result is inconclusive.
+With a sensible tree model, Numerai is a tie. The per-week differences, TabPFN-4 at 1.1M minus this CatBoost at 1.1M (+0.002), 3M (−0.000) and all 3.6M rows (−0.002), all sit inside 95% bootstrap intervals of about ±0.010 over the 95 test weeks. The 60-day targets overlap from week to week, so even those intervals are optimistic. The rows beyond TabPFN-4's 1.1M cap are worth +0.004 to CatBoost here (interval +0.000 to +0.008): a borderline gain. On HIGGS the rows past 1.1M let CatBoost clearly overtake TabPFN-4 at its cap (finding 2); on Numerai the result is inconclusive.
 
 ### Where the extra rows help: NYC by route popularity
 
@@ -181,5 +181,5 @@ python scripts/run_tabpfn_api.py nyc_air 30000 424174 --eval nyc_air,nyc_air_apr
 | `scripts/common.py` | data access, row-selection strategies, test sets, metrics |
 | `scripts/run_tabpfn_api.py`, `run_tabpfn_local.py`, `run_gbdt_gpu.py` | the model runners: TabPFN-4 (API), TabPFN-3.5 (local GPU), CatBoost (local GPU) |
 | `scripts/run_lgbm.py` | training sizes and the validation split shared with `run_gbdt_gpu.py` (its LightGBM runner is not used in the results) |
-| `scripts/make_report.py`, `analyze_routes.py`, `nyc_story.py` | tables and figures (incl. the rider's view), from saved predictions |
+| `scripts/make_report.py`, `analyze_routes.py`, `nyc_story.py`, `significance.py` | tables, figures (incl. the rider's view) and every quoted interval, from saved predictions |
 | `results/` | `runs.jsonl` (one line per run), predictions, figures, `summary.md` |
