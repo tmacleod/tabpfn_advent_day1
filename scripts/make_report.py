@@ -1,0 +1,118 @@
+"""Turn results/runs.jsonl into plots + a markdown table. Spends no credits.
+
+Usage: python scripts/make_report.py
+"""
+import json
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
+from matplotlib.ticker import FuncFormatter  # noqa: E402
+
+from common import RESULTS, SPECS  # noqa: E402
+
+# Fixed colour per model (never by rank). Validated all-pairs; labels give relief.
+MODELS = {  # key prefix -> (display name, colour)
+    "tabpfn-4-api": ("TabPFN-4 (API)", "#257de0"),
+    "tabpfn-3.5": ("TabPFN-3.5", "#f47230"),
+    "lightgbm": ("LightGBM", "#00b894"),
+}
+TITLES = {
+    "higgs": "HIGGS: particle physics, classification\nROC AUC (higher is better)",
+    "nyc": "NYC taxi: booking-time ETA, regression\nRMSE of log duration (lower is better)",
+    "numerai": "Numerai: stock returns, regression\nmean per-date rank corr (higher is better)",
+}
+TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
+
+
+def family(model: str) -> str | None:
+    for k in MODELS:
+        if model.startswith(k):
+            return k
+    return None
+
+
+def load() -> pd.DataFrame:
+    rows = [json.loads(line) for line in (RESULTS / "runs.jsonl").read_text().splitlines()]
+    df = pd.DataFrame(rows)
+    df["family"] = df["model"].map(family)
+    return df[df["family"].notna()]
+
+
+def rows_fmt(x, _=None) -> str:
+    return f"{x / 1e6:g}M" if x >= 1e6 else f"{x / 1e3:g}k"
+
+
+def style(ax) -> None:
+    ax.set_xscale("log")
+    ax.xaxis.set_major_formatter(FuncFormatter(rows_fmt))
+    ax.xaxis.set_minor_formatter(FuncFormatter(lambda *_: ""))
+    ax.grid(True, which="major", color=GRID, linewidth=1, linestyle="-")
+    ax.set_axisbelow(True)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    for s in ("left", "bottom"):
+        ax.spines[s].set_color(GRID)
+    ax.tick_params(colors=TEXT2, labelsize=9)
+
+
+def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
+    datasets = [d for d in ["higgs", "nyc", "numerai"] if d in set(df.dataset)]
+    fig, axes = plt.subplots(1, len(datasets), figsize=(5.2 * len(datasets), 4.2), squeeze=False)
+    for ax, name in zip(axes[0], datasets):
+        sub = df[df.dataset == name]
+        col = value if value != "metric" else SPECS[name].metric
+        for fam, (label, color) in MODELS.items():
+            s = sub[(sub.family == fam) & (sub.seed == 0)].sort_values("n_train")
+            s = s.dropna(subset=[col])
+            if s.empty:
+                continue
+            ax.plot(s.n_train, s[col], color=color, linewidth=2, solid_capstyle="round",
+                    marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5,
+                    label=label, zorder=3)
+            last = s.iloc[-1]  # direct label at the line end, in text ink
+            ax.annotate(f"{label}\n{last[col]:.4g}", (last.n_train, last[col]),
+                        xytext=(8, 0), textcoords="offset points", va="center",
+                        fontsize=8, color=TEXT)
+        style(ax)
+        if value == "fit_predict_s":
+            ax.set_yscale("log")
+        ax.set_title(TITLES[name] if value == "metric" else ylabel_fn(name),
+                     fontsize=10, color=TEXT, loc="left")
+        ax.set_xlabel("training rows in context", fontsize=9, color=TEXT2)
+        ax.margins(x=0.25)
+    axes[0][0].legend(frameon=False, fontsize=8, loc="best")
+    fig.tight_layout()
+    fig.savefig(RESULTS / fname, dpi=150, facecolor="white")
+    plt.close(fig)
+
+
+def table(df: pd.DataFrame) -> str:
+    out = []
+    for name in ["higgs", "nyc", "numerai"]:
+        sub = df[(df.dataset == name) & (df.seed == 0)]
+        if sub.empty:
+            continue
+        m = SPECS[name].metric
+        piv = sub.pivot_table(index="n_train", columns="model", values=m, aggfunc="first")
+        tim = sub.pivot_table(index="n_train", columns="model", values="fit_predict_s", aggfunc="first")
+        out.append(f"\n### {name} ({m}, {'higher' if SPECS[name].higher_is_better else 'lower'} is better)\n")
+        cols = list(piv.columns)
+        out.append("| train rows | " + " | ".join(cols) + " |")
+        out.append("|---:|" + "---:|" * len(cols))
+        for n, r in piv.iterrows():
+            cells = [f"{r[c]:.4f} ({tim.loc[n, c]:.0f}s)" if pd.notna(r[c]) else "" for c in cols]
+            out.append(f"| {rows_fmt(n)} | " + " | ".join(cells) + " |")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    df = load()
+    curve_plot(df, "metric", "scaling_accuracy.png", None)
+    curve_plot(df, "fit_predict_s", "scaling_runtime.png",
+               lambda n: f"{n}: wall-clock fit + predict (s)\n50k test rows")
+    md = table(df)
+    (RESULTS / "summary.md").write_text("# Results (value, wall-clock seconds)\n" + md + "\n")
+    print(md)
