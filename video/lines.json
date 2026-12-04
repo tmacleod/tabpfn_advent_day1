@@ -3,13 +3,14 @@
   "scene": "crate",
   "who": "juniper",
   "text": "A crate arrived at the workshop, labelled TabPFN-4. It learns from a table of examples in one go. No training loop.",
-  "say": "A crate arrived at the workshop, labelled Tab P F N four. It learns from a table of examples in one go. No training loop."
+  "say": "A crate arrived at the workshop, labelled TabPFN four. It learns from a table of examples in one go. No training loop."
  },
  {
   "scene": "crate",
   "who": "cabby",
   "text": "Great! Here's my table: 5.8 million taxi trips.",
-  "say": "Great! Here's my table. Five point eight million taxi trips!"
+  "say": "Great! [pause 0.5] Here's my table. Five point eight million taxi trips!",
+  "instruct": "Bursting with joy: a big, delighted, rising 'Great!', then proud and eager about his huge table."
  },
  {
   "scene": "crate",
@@ -20,20 +21,22 @@
  {
   "scene": "crate",
   "who": "cabby",
-  "text": "We're going to need a guest list.",
-  "say": "...We're going to need a guest list."
+  "text": "...I think we're going to need a guest list.",
+  "say": "[pause 0.6] I think we're going to need a guest list.",
+  "instruct": "Deadpan and dryly sarcastic, slow and unimpressed, like a comedian landing a punchline."
  },
  {
   "scene": "question",
   "who": "juniper",
-  "text": "Advent of TabPFN, Day 1, Track 3: get the most out of it. The job: how long will a New York taxi ride take, predicted when you book it. And since the data is bigger than the context: which rows get in?",
-  "say": "Advent of Tab P F N, day one, track three: get the most out of it. The job: how long will a New York taxi ride take, predicted when you book it. And since the data is bigger than the context: which rows get in?"
+  "text": "Advent of TabPFN-4, Day 1, Track 3: get the most out of it. The job: how long will a New York taxi ride take, predicted when you book it. And since the data is bigger than the context: which rows get in?",
+  "say": "Advent of TabPFN four, day one, track three: get the most out of it. The job: how long will a New York taxi ride take, predicted when you book it. And since the data is bigger than the context: which rows get in?"
  },
  {
   "scene": "routes",
   "who": "cabby",
   "text": "What if we just let in more random trips?",
-  "say": "What if we just let in more random trips?"
+  "say": "What if we just let in more random trips?",
+  "instruct": "Curious and a little hopeful, as if it is an obvious, easy idea. Unhurried."
  },
  {
   "scene": "routes",
@@ -45,7 +48,8 @@
   "scene": "routes",
   "who": "cabby",
   "text": "Midtown to Midtown always gets in. Staten Island never does.",
-  "say": "Midtown to Midtown always gets in. [Staten](/stˈætᵊn/) Island never does."
+  "say": "Midtown to Midtown always gets in. [pause 0.5] Statten Island... never does.",
+  "instruct": "Wry and knowing, like a cabbie sharing an inside joke; slow down for the punchline."
  },
  {
   "scene": "tickets",
@@ -57,73 +61,79 @@
   "scene": "tickets",
   "who": "cabby",
   "text": "Square-root fairness. Very festive.",
-  "say": "Square root fairness. Very festive."
+  "say": "Square-root fairness. [pause 0.5] Very festive.",
+  "instruct": "Slow, dry and playfully sarcastic; amused, with a smile in the voice. Never rushed."
  },
  {
   "scene": "hero",
   "who": "juniper",
   "text": "On April trips, held back until the very end: 300k route-balanced trips beat 1.1M random ones. On rare routes, ETAs are a full minute closer.",
-  "say": "On April trips, held back until the very end, three hundred thousand route balanced trips beat one point one million random ones. On rare routes, the E T A is a full minute closer."
+  "say": "On April trips, held back until the very end, three hundred thousand route balanced trips beat one point one million random ones. On rare routes, the ETA is a full minute closer."
  },
  {
   "scene": "hero",
   "who": "juniper",
   "text": "And 300k rows cost 1/9 of the API credits.",
-  "say": "And three hundred thousand rows cost one ninth of the A P I credits."
+  "say": "And three hundred thousand rows cost one ninth of the API credits."
  },
  {
   "scene": "hero",
   "who": "cabby",
   "text": "Finally. A meter that goes down.",
-  "say": "Finally. A meter that goes down!"
+  "say": "Finally. [pause 0.6] A meter that goes down!",
+  "instruct": "Slow, delighted disbelief, like a cabbie who has seen everything and is pleasantly surprised; savor the punchline."
  },
  {
   "scene": "rider",
   "who": "juniper",
   "text": "For riders on rare routes, ETAs off by more than 10 minutes drop from 29% to 25%.",
-  "say": "For riders on rare routes, E T As off by more than ten minutes drop from twenty nine percent to twenty five."
+  "say": "For riders on rare routes, ETAs off by more than ten minutes drop from twenty nine percent to twenty five."
  },
  {
   "scene": "rider",
   "who": "cabby",
   "text": "Four fewer bad surprises per hundred rides. I'll take it.",
-  "say": "Four fewer bad surprises per hundred rides. I'll take it."
+  "say": "Four fewer bad surprises per hundred rides. [pause 0.4] I'll take it.",
+  "instruct": "Warm and satisfied, a little cheeky. Relaxed pace."
  },
  {
   "scene": "airport",
   "who": "cabby",
   "text": "And the airports? More rows there?",
-  "say": "And the airports? More rows there?"
+  "say": "And the airports? [pause 0.6] More rows there?",
+  "instruct": "Genuinely curious, with a clear rising, questioning inflection on both questions. Unhurried."
  },
  {
   "scene": "airport",
   "who": "juniper",
   "text": "30k airport trips do as well as all 424k. Eleven times the credits, for nothing.",
-  "say": "Thirty thousand airport trips do as well as all four hundred and twenty four thousand. Eleven times the credits, for nothing."
+  "say": "Thirty thousand airport trips do as well as all four hundred and twenty four thousand. [pause 0.3] Eleven times the credits, for nothing."
  },
  {
   "scene": "airport",
   "who": "cabby",
   "text": "Same traffic jam every time.",
-  "say": "Same traffic jam every time."
+  "say": "Same traffic jam every time.",
+  "instruct": "Weary, dry and sarcastic, slow, like a cabbie who sits in that same jam every single day."
  },
  {
   "scene": "rivals",
   "who": "juniper",
   "text": "We also tried physics and stock-market data. TabPFN-4 was ahead of TabPFN-3.5 at every size we ran both.",
-  "say": "We also tried physics and stock market data. Tab P F N four was ahead of Tab P F N three point five at every size we ran both."
+  "say": "We also tried physics and stock market data. TabPFN four was ahead of TabPFN three point five at every size we ran both."
  },
  {
   "scene": "rivals",
   "who": "juniper",
   "text": "Against CatBoost trained on all the data: a win on taxis, a tie on stocks, and a loss on physics, where CatBoost used all 10.5 million events. At equal rows, TabPFN-4 is far ahead.",
-  "say": "Against CatBoost trained on all the data: a win on taxis, a tie on stocks, and a loss on physics, where CatBoost used all ten and a half million events. At equal rows, Tab P F N four is far ahead."
+  "say": "Against CatBoost trained on all the data: a win on taxis, a tie on stocks, and a loss on physics, where CatBoost used all ten and a half million events. At equal rows, TabPFN four is far ahead."
  },
  {
   "scene": "rivals",
   "who": "cabby",
   "text": "So what would fix physics?",
-  "say": "So what would fix physics?"
+  "say": "So what would fix physics?",
+  "instruct": "Curious and eager, with a rising, questioning inflection."
  },
  {
   "scene": "rivals",
@@ -134,13 +144,14 @@
  {
   "scene": "outro",
   "who": "juniper",
-  "text": "What did the extra rows buy? With a long tail, a little. Without one, nothing. And choosing rows well beat adding more. Every figure rebuilds with one command.",
-  "say": "So, what did the extra rows buy? With a long tail, a little. Without one, nothing. And choosing rows well beat adding more. Every figure rebuilds with one command."
+  "text": "What did the extra rows buy? With a long tail, a little. Without one, nothing. And picking the right rows beat adding more. Every figure rebuilds with one command.",
+  "say": "So, what did the extra rows buy? With a long tail, a little. Without one, nothing. And picking the right rows beat adding more. Every figure rebuilds with one command."
  },
  {
   "scene": "outro",
   "who": "santa",
   "text": "Ho ho ho. Meter's off. Happy holidays!",
-  "say": "Ho ho ho. Meter's off. Happy holidays!"
+  "say": "Ho ho ho! Meter's off. Happy... holidaaays!",
+  "instruct": "Hearty, rumbling belly laugh on 'Ho ho ho', then warm and twinkly. Say 'Happy holidays' slowly, drawn out and overflowing with joy, like Santa waving goodbye from his sleigh."
  }
 ]

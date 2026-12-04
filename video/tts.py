@@ -17,7 +17,8 @@ import soundfile as sf
 HERE = Path(__file__).parent
 OUT = HERE / "build" / "audio"
 SR = 24_000
-VOICES = {"juniper": ("af_heart", "a", 1.0), "cabby": ("am_puck", "a", 1.0), "santa": ("am_santa", "a", 0.95)}
+VOICES = json.loads((HERE / "voices.json").read_text())  # who -> engine; Qwen lines are voiced by tts_qwen.py
+PAUSE = re.compile(r"\[pause ([\d.]+)\]")  # "[pause 0.5]" in a line's "say" = that much silence
 GAP_S = 0.25  # silence padded after each line (comic pauses come from the "..." in the text)
 
 
@@ -51,9 +52,16 @@ def synth(lines: list[dict], only: set[int] | None) -> None:
     for i, ln in enumerate(lines):
         if only and i not in only:
             continue
-        voice, lang, speed = VOICES[ln["who"]]
-        pipe = pipes.setdefault(lang, KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M"))
-        chunks = [np.asarray(a) for _, _, a in pipe(ln["say"], voice=voice, speed=speed)]
+        v = VOICES[ln["who"]]
+        if v["engine"] != "kokoro":
+            continue
+        pipe = pipes.setdefault("a", KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M"))
+        chunks = []
+        for k, part in enumerate(PAUSE.split(ln["say"])):
+            if k % 2:
+                chunks.append(np.zeros(int(float(part) * SR), dtype=np.float32))
+            elif part.strip():
+                chunks += [np.asarray(a) for _, _, a in pipe(part.strip(), voice=v["voice"], speed=v["speed"])]
         audio = np.concatenate(chunks + [np.zeros(int(GAP_S * SR), dtype=np.float32)])
         sf.write(OUT / f"{i:02d}.wav", audio, SR)
         print(f"{i:02d} {ln['who']:8s} {len(audio) / SR:5.2f}s  {ln['text'][:60]}")
@@ -69,7 +77,8 @@ def check(lines: list[dict]) -> None:
         dur = sf.info(f).duration
         segs, _ = model.transcribe(str(f), beam_size=5)
         hyp = " ".join(s.text for s in segs).strip()
-        e = wer(re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", ln["say"]).replace("...", " "), hyp)  # drop phoneme markup
+        ref = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", PAUSE.sub(" ", ln["say"])).replace("...", " ")  # drop markup
+        e = wer(ref, hyp)
         man.append(dict(i=i, scene=ln["scene"], who=ln["who"], text=ln["text"], duration=round(dur, 3),
                         transcript=hyp, wer=round(e, 3), start=round(total, 3)))
         total += dur

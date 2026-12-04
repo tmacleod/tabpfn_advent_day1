@@ -1,6 +1,6 @@
 # Go Big with TabPFN-4: which rows should you put in the context?
 
-**Advent of TabPFN, Day 1 · Track 3: get the most out of it.**
+**Advent of TabPFN-4, Day 1 · Track 3: get the most out of it.**
 
 ![300k well-chosen taxi trips beat 1.1M random ones on April 2024 trips](results/nyc_hero.png)
 

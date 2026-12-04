@@ -1,0 +1,20 @@
+{
+ "juniper": {
+  "engine": "qwen-clone",
+  "design": "A warm, bright young woman with a clear, standard American accent, narrating an explainer video. Friendly, curious and quick-witted, like a cheerful workshop elf explaining something clever. Natural and conversational at a steady, medium pace, with clear diction for numbers.",
+  "ref_text": "Hi, I'm Juniper. I keep the workshop's numbers honest, and today we're finding out which rows are worth a ticket."
+ },
+ "cabby": {
+  "engine": "qwen-design",
+  "pick": "consistent",
+  "style": "A grizzled, middle-aged New York City cab driver with a thick Brooklyn accent and a gravelly, raspy, lived-in voice. World-weary and wisecracking, with great comic timing. Unhurried."
+ },
+ "santa": {
+  "engine": "qwen-clone",
+  "pick": "lowest_pitch",
+  "ref_pick": "lowest_pitch",
+  "wer_slack": 0.15,
+  "design": "Santa Claus: an elderly, jolly, warm man with a very deep, low-pitched, rich, rumbling bass voice, full of cheer. American English.",
+  "ref_text": "Ho ho ho! Merry Christmas, everyone! The sleigh is packed, the reindeer are ready, and the cocoa is hot."
+ }
+}

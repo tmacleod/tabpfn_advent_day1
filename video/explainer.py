@@ -31,6 +31,7 @@ BG, INK, INK2 = "#fdf6ec", "#2b2b2b", "#6b6b6b"
 SKIN, GREEN, RED, YEL, BLUE, ORANGE = "#f6d2b8", "#2e9e5b", "#d64545", "#f7c531", "#257de0", "#f47230"
 config.background_color = BG
 CAP_Y, CAP_TOP = -3.37, -2.72  # caption band centre and top edge
+PANEL_X = (0.180, 0.512, 0.844)  # scaling_accuracy.png: centres of its 3 panels' x-axis labels, as width fractions
 TAIL_S = 3.5  # credits card after the last line (assemble.py pads the voice to match)
 
 
@@ -249,9 +250,6 @@ class Explainer(Scene):
                 self.ticker = None
             swap.append(FadeOut(self.cap))
         if len(cap) > 1:  # later pages wait invisible; an updater flips pages on the audio clock
-            for pg in cap[1:]:
-                pg.set_opacity(0)
-            self.add(*cap[1:])
             clock = {"t": 0.0}
 
             def flip(_, dt, clock=clock, cap=cap):
@@ -261,7 +259,13 @@ class Explainer(Scene):
                     for j, pg in enumerate(cap):
                         pg.set_opacity(1.0 if j == k else 0.0)
             self.ticker = Mobject().add_updater(flip)  # never animated, so its clock runs every frame
+            # The ticker goes in BEFORE the hidden pages: Manim redraws only the mobjects from the first
+            # updating one onwards and freezes everything earlier into a cached background, so a page
+            # added ahead of the ticker would stay frozen at opacity 0 (the blank caption at 1:18).
             self.add(self.ticker)
+            for pg in cap[1:]:
+                pg.set_opacity(0)
+            self.add(*cap[1:])
         av = self.avatars[ln["who"]]
         changed = self.speaker != ln["who"]
         if changed:
@@ -444,10 +448,13 @@ class Explainer(Scene):
         prev = [FadeOut(m) for m in self.stage]
         self.stage = Group(fig)
         self.line(L[0], (prev + [FadeIn(fig)], 1.0))
-        b1 = badge("taxis: TabPFN-4 wins", GREEN, 26)
-        b2 = badge("stocks: tie", INK2, 26)
-        b3 = badge("physics: CatBoost wins*", RED, 26)
-        row = VGroup(b1, b2, b3).arrange(RIGHT, buff=0.35).move_to([0, -1.55, 0])
+        # each verdict sits under its own panel of the figure: HIGGS (left), NYC taxi (middle), Numerai (right);
+        b1 = badge("taxis: TabPFN-4 wins", GREEN, 22)
+        b2 = badge("stocks: tie", INK2, 22)
+        b3 = badge("physics: CatBoost wins*", RED, 22)
+        for b, fx in ((b3, PANEL_X[0]), (b1, PANEL_X[1]), (b2, PANEL_X[2])):
+            b.move_to([fig[1].get_left()[0] + fx * fig[1].width, -1.55, 0])  # fig[1] = the image, fig[0] its frame
+        row = VGroup(b1, b2, b3)
         note = txt("*with all 10.5M rows; at equal rows TabPFN-4 is far ahead", 22, INK2).next_to(row, DOWN, buff=0.12)
         self.put(row, note)
         self.line(L[1], ([GrowFromCenter(b1)], 0.5), ([GrowFromCenter(b2)], 0.5), ([GrowFromCenter(b3), FadeIn(note)], 0.6))
@@ -461,7 +468,7 @@ class Explainer(Scene):
         self.stage = Group()
         title = txt("What did the extra rows buy?", 44, bold=True).move_to([0, 2.9, 0])
         pts = VGroup(txt("long tail: a little", 32), txt("no tail: nothing", 32),
-                     txt("choosing rows well beat adding more", 32, GREEN, bold=True)).arrange(DOWN, buff=0.3)
+                     txt("picking the right rows beat adding more", 32, GREEN, bold=True)).arrange(DOWN, buff=0.3)
         pts.move_to([0, 1.2, 0])
         repo = txt("github.com/tmacleod/tabpfn_advent_day1", 26, BLUE).move_to([0, -0.35, 0])
         jun = self.jun.copy().scale(0.85).move_to([-4.9, -1.05, 0])
