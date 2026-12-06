@@ -293,10 +293,13 @@ def plot(res: pd.DataFrame) -> None:
             ax.set_title(f"{month} 2024 test trips: {title}", fontsize=10, color=TEXT, loc="left")
             ax.set_xlabel("TabPFN-4 API credits for the context", fontsize=8, color=TEXT2)
             ax.set_ylabel("mean ETA error (minutes)", fontsize=8, color=TEXT2)
-        axes[r][0].legend(frameon=False, fontsize=7, loc="upper right")
+    # one shared legend under the title, outside the panels (inside, it covered the April all-trips curve)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0.01, 0.965),
+               ncol=len(labels), handletextpad=0.4, columnspacing=1.6)
     fig.suptitle("NYC taxi ETA: error vs credits spent on the context (lower-left is better)",
                  fontsize=11, color=TEXT, x=0.01, ha="left")
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.955))
     fig.savefig(common.RESULTS / "nyc_credits.png", dpi=150, facecolor="white")
     plt.close(fig)
 
