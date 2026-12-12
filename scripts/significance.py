@@ -3,7 +3,8 @@
 - HIGGS: AUC(b) - AUC(a) on the 50k test rows, bootstrap over rows (1000 resamples).
 - Numerai: mean per-week correlation difference, bootstrap over the 95 scored weeks (5000
   resamples). The 60-day targets overlap from week to week, so these intervals are optimistic.
-- Airport cohort (NYC): MAE difference in minutes, bootstrap over pickup days, as nyc_story.py.
+- Airport cohort (NYC): MAE difference in minutes, bootstrap over pickup days, as nyc_story.py;
+  each run's own scores go to results/airport_minutes.csv.
 
 Every comparison draws from its own generator seeded 0, so results do not depend on order.
 
@@ -71,12 +72,19 @@ def numerai(rows: list) -> None:
 
 
 def airport(rows: list) -> None:
+    """Paired intervals into ``rows``; each run's own scores go to results/airport_minutes.csv."""
+    scores = []
     for ds, month in (("nyc_air", "March"), ("nyc_air_apr", "April")):
         X, y, _ = common.load_test(ds)
         day, m = X["day"].to_numpy(), np.ones(len(y), bool)
         runs = {"TabPFN-4 30k": _p(f"{ds}_tabpfn-4-api-e1_30000_s0"),
                 "TabPFN-4 all 424k": _p(f"{ds}_tabpfn-4-api-e1_424174_s0"),
                 "CatBoost all 424k": _p(f"{ds}_catboost-gpu_424174_s0")}
+        for label, p in runs.items():
+            if p is not None:
+                scores.append(dict(month=month, run=label,
+                                   mae_min=float(np.mean(np.abs(np.exp(p) - np.exp(y))) / 60),
+                                   rmse_log=float(np.sqrt(np.mean((p - y) ** 2)))))
         for a, b in (("TabPFN-4 all 424k", "TabPFN-4 30k"), ("TabPFN-4 30k", "CatBoost all 424k"),
                      ("TabPFN-4 all 424k", "CatBoost all 424k")):
             ra, rb = runs[a], runs[b]
@@ -85,6 +93,7 @@ def airport(rows: list) -> None:
             d, lo, hi = day_bootstrap(rb, ra, y, day, m)
             rows.append(dict(dataset=f"airport {month}", a=a, b=b, measure="MAE(b) - MAE(a), minutes",
                              diff=d, ci_lo=lo, ci_hi=hi))
+    pd.DataFrame(scores).to_csv(common.RESULTS / "airport_minutes.csv", index=False)
 
 
 def main() -> None:

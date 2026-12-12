@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,8 @@ from sklearn.metrics import accuracy_score, roc_auc_score
 
 ROOT = Path(__file__).resolve().parents[1]
 PROC = ROOT / "data" / "proc"
-RESULTS = ROOT / "results"
+# RESULTS_DIR=<empty folder> reruns experiments from scratch: runners skip runs already in its runs.jsonl
+RESULTS = Path(os.environ.get("RESULTS_DIR", ROOT / "results"))
 TEST_ROWS = 50_000  # one fixed test set per dataset, shared by every model and size
 
 

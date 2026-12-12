@@ -17,10 +17,11 @@ from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from common import RESULTS, SPECS  # noqa: E402
 
-# Fixed colour per model (never by rank). Validated all-pairs; labels give relief.
+# Fixed colour per model (never by rank). Validated all-pairs; labels give relief. Orange is kept
+# for route-balanced sampling in the NYC figures, so TabPFN-3.5 is a neutral grey here.
 MODELS = {  # key prefix -> (display name, colour)
     "tabpfn-4-api": ("TabPFN-4 (API)", "#257de0"),
-    "tabpfn-3.5": ("TabPFN-3.5", "#f47230"),
+    "tabpfn-3.5": ("TabPFN-3.5 (local GPU)", "#9a9a9a"),
     # CatBoost's time includes its depth search + early stopping, then refit + predict
     "catboost-gpu": ("CatBoost (GPU, light search)", "#00b894"),
     # same model, slower search (lr 0.03, up to 30k trees), full pools + HIGGS 1.1M: same hue, hollow + dashed
@@ -28,11 +29,12 @@ MODELS = {  # key prefix -> (display name, colour)
     # Numerai only: Numerai's example-model settings translated to CatBoost (lr 0.01, 2000 trees, depth 5, rsm 0.1); no search
     "catboost-preset-cpu": ("CatBoost, Numerai example settings", "#f2a600"),
 }
-TITLES = {
-    "higgs": "HIGGS: particle physics, classification\nROC AUC (higher is better)",
-    "nyc": "NYC taxi: booking-time ETA, regression\nRMSE of log duration (lower is better)",
-    "numerai": "Numerai: stock returns, regression\nmean per-date rank corr (higher is better)",
+TITLES = {  # each panel's finding, then its metric
+    "higgs": ("HIGGS: TabPFN-4 still climbing at its cap", "ROC AUC, higher is better"),
+    "nyc": ("NYC taxi: TabPFN-4 ahead at equal rows", "RMSE of log duration, lower is better (axis flipped)"),
+    "numerai": ("Numerai: noise below 1M rows, a tie above", "mean per-week rank correlation, higher is better"),
 }
+CAP = 1_100_000  # this account's TabPFN-4 context limit
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
 
 
@@ -78,14 +80,16 @@ def label_ends(ax, ends, gap_pt: float = 11) -> None:
         placed.append(target)
         moved = target - ydisp > 2  # a nudged label gets a thin leader line back to its point
         ax.annotate(t, (x, y), xytext=(10 if moved else 7, target - ydisp), textcoords="offset points",
-                    va="center", fontsize=8, color=TEXT,
+                    va="center", fontsize=8, color=TEXT, zorder=6,
+                    bbox=dict(boxstyle="square,pad=0.1", facecolor="white", edgecolor="none", alpha=0.85),
                     arrowprops=dict(arrowstyle="-", color=TEXT2, linewidth=0.6, shrinkA=1, shrinkB=4)
                     if moved else None)
 
 
 def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
     datasets = [d for d in ["higgs", "nyc", "numerai"] if d in set(df.dataset)]
-    fig, axes = plt.subplots(1, len(datasets), figsize=(5.2 * len(datasets), 4.2), squeeze=False)
+    fig, axes = plt.subplots(1, len(datasets), figsize=(4.4 * len(datasets), 4.5), squeeze=False)
+    handles = {}
     for ax, name in zip(axes[0], datasets):
         sub = df[df.dataset == name]
         col = value if value != "metric" else SPECS[name].metric
@@ -96,31 +100,46 @@ def curve_plot(df: pd.DataFrame, value: str, fname: str, ylabel_fn) -> None:
             s = s.dropna(subset=[col])
             if s.empty:
                 continue
-            hollow = fam == "catboost-slow-gpu"
-            ax.plot(s.n_train, s[col], color=color, linewidth=2, solid_capstyle="round",
-                    linestyle="--" if hollow else "-", marker="o", markersize=7,
-                    markerfacecolor="white" if hollow else color,
-                    markeredgecolor=color if hollow else "white", markeredgewidth=1.5 if not hollow else 2,
-                    label=label, zorder=3)
+            hollow = fam == "catboost-slow-gpu"  # separate runs (and depths): points, not a line
+            (h,) = ax.plot(s.n_train, s[col], color=color, linewidth=2, solid_capstyle="round",
+                           linestyle="none" if hollow else "-", marker="o", markersize=8 if hollow else 6.5,
+                           markerfacecolor="white" if hollow else color,
+                           markeredgecolor=color if hollow else "white", markeredgewidth=2 if hollow else 1.3,
+                           label=label, zorder=4 if hollow else 3)
+            handles.setdefault(label, h)
             last = s.iloc[-1]
             v = last[col]
-            ends.append((last.n_train, v, f"{v:.4f}" if abs(v) < 0.1 else f"{v:.4g}"))
+            if value == "metric":
+                ends.append((last.n_train, v, f"{v:.4f}" if abs(v) < 0.1 else f"{v:.4g}"))
+            else:
+                ends.append((last.n_train, v, f"{v:,.0f} s"))
         style(ax)
+        ax.axvspan(CAP, ax.get_xlim()[1] * 10, color="#f4f4f4", zorder=0)
+        ax.axvline(CAP, color=TEXT2, linewidth=1, linestyle=(0, (4, 3)), zorder=1)
         if value == "fit_predict_s":
             ax.set_yscale("log")
             ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
             ax.yaxis.set_minor_formatter(FuncFormatter(lambda *_: ""))
-        ax.margins(x=0.25)
+        if value == "metric" and not SPECS[name].higher_is_better:
+            ax.invert_yaxis()  # up = better in every panel
+        if value == "metric" and name == "numerai":
+            ax.axhline(0, color=TEXT2, linewidth=0.8, zorder=1)
+        ax.set_xlim(6e3, 2.2e7)
+        ax.margins(y=0.16)
         label_ends(ax, ends)
-        ax.set_title(TITLES[name] if value == "metric" else ylabel_fn(name),
-                     fontsize=10, color=TEXT, loc="left")
-        ax.set_xlabel("training rows in context", fontsize=9, color=TEXT2)
-    first = set(axes[0][0].get_legend_handles_labels()[1])
-    for i, ax in enumerate(axes[0]):  # a legend wherever a panel has a series the first one lacks
-        if i == 0 or set(ax.get_legend_handles_labels()[1]) - first:
-            ax.legend(frameon=False, fontsize=8, loc="upper left" if i else "best")
-    fig.tight_layout()
-    fig.savefig(RESULTS / fname, dpi=150, facecolor="white")
+        ax.text(CAP * 1.12, 0.03, "TabPFN-4\naccount cap\n(1.1M rows)", transform=ax.get_xaxis_transform(),
+                fontsize=8, color=TEXT2, va="bottom")
+        if value == "metric":
+            head, metric = TITLES[name]
+            ax.set_title(metric, fontsize=8.5, color=TEXT2, loc="left", pad=6)
+            ax.text(0, 1.085, head, transform=ax.transAxes, fontsize=10.5, color=TEXT, fontweight="bold")
+        else:
+            ax.set_title(ylabel_fn(name), fontsize=9.5, color=TEXT, loc="left")
+        ax.set_xlabel("training rows in context (random sample)", fontsize=9, color=TEXT2)
+    fig.legend(list(handles.values()), list(handles), frameon=False, fontsize=9, loc="upper left",
+               bbox_to_anchor=(0.01, 1.0), ncol=len(handles), handletextpad=0.4, columnspacing=1.4)
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    fig.savefig(RESULTS / fname, dpi=170, facecolor="white")
     plt.close(fig)
 
 
@@ -147,8 +166,8 @@ if __name__ == "__main__":
     df = load()
     curve_plot(df, "metric", "scaling_accuracy.png", None)
     curve_plot(df, "fit_predict_s", "scaling_runtime.png",
-               lambda n: f"{n}: wall-clock seconds, fit + predict 50k test rows\n"
-                         "(CatBoost light search: includes depth search and early stopping)")
+               lambda n: f"{dict(higgs='HIGGS', nyc='NYC taxi', numerai='Numerai')[n]}: wall-clock seconds (log scale)\n"
+                         "one run each; CatBoost includes its search")
     md = table(df)
     (RESULTS / "summary.md").write_text("# Results (value, wall-clock seconds)\n" + md + "\n")
     print(md)

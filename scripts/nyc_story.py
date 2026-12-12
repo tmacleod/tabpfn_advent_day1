@@ -166,7 +166,7 @@ def main() -> None:
         print(rid.round(3).to_string(index=False))
         print(rcmp.round(3).to_string(index=False))
     plot(res)
-    plot_hero(res)
+    plot_hero(res, rid)
     plot_rider(rid)
 
 
@@ -181,7 +181,7 @@ def plot_rider(rid: pd.DataFrame, month: str = "April") -> None:
         ("CatBoost all 5.8M", AQUA, "CatBoost, all 5.8M trips")) if r in sub.index]
     if len(rows) < 3:
         return
-    fig, axes = plt.subplots(1, len(LATE), figsize=(12, 3.3), sharey=True)
+    fig, axes = plt.subplots(1, len(LATE), figsize=(12.5, 3.4), sharey=True)
     for ax, t in zip(axes, LATE):
         col = f"off_gt_{t}min"
         for y, (run, color, _) in enumerate(rows):
@@ -197,110 +197,177 @@ def plot_rider(rid: pd.DataFrame, month: str = "April") -> None:
             ax.spines[sp].set_visible(False)
         ax.spines["bottom"].set_color(GRID)
         ax.tick_params(colors=TEXT2, labelsize=8, length=0)
-        lo, hi = ax.get_xlim()
-        ax.set_xlim(lo - 0.12 * (hi - lo), hi + 0.12 * (hi - lo))
+        mid = (sub[col].loc[[r for r, _, _ in rows]].min() + sub[col].loc[[r for r, _, _ in rows]].max()) / 2
+        ax.set_xlim(mid - 0.065, mid + 0.065)  # every panel spans 13 percentage points: gaps compare across panels
+        ax.xaxis.set_major_locator(plt.MultipleLocator(0.02))
     axes[0].set_yticks(range(len(rows)))
     axes[0].set_yticklabels([lab for _, _, lab in rows], fontsize=9, color=TEXT)
     axes[0].set_ylim(len(rows) - 0.5, -0.7)
-    fig.suptitle(f"Rider's view, {month} 2024 rare-route trips: how often is the ETA badly off?",
-                 fontsize=11, color=TEXT, x=0.01, ha="left")
+    ten = sub["off_gt_10min"]
+    fig.suptitle(f"Rider's view: on rare routes, {ten['300k route-balanced']:.0%} of {month} ETAs miss by 10+ min "
+                 f"with route-balanced trips, {ten['1.1M random']:.0%} with 1.1M random ones",
+                 fontsize=11, color=TEXT, x=0.01, ha="left", fontweight="bold")
     five = allt["off_gt_5min"]
-    fig.text(0.01, 0.885, f"share of the {RARE_N[month]:,} test trips on rare routes whose ETA misses by more than "
-             "the threshold (lower is better). Across all trips the four contexts stay within "
-             f"{five.min():.0%}-{five.max():.0%} off by more than 5 min.", fontsize=8, color=TEXT2, ha="left")
-    fig.tight_layout(rect=(0, 0, 1, 0.9))
-    fig.savefig(common.RESULTS / "nyc_rider.png", dpi=150, facecolor="white")
+    fig.text(0.01, 0.835, f"Share of the {RARE_N[month]:,} {month} 2024 test trips on rare routes whose ETA misses by "
+             "more than each threshold (lower is better; every panel spans 13 points).\nAll three thresholds shown, "
+             f"none picked. Across all trips the four stay within {five.min():.0%}-{five.max():.0%} off by more than 5 min.",
+             fontsize=8, color=TEXT2, ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.87))
+    fig.savefig(common.RESULTS / "nyc_rider.png", dpi=170, facecolor="white")
     plt.close(fig)
 
 
-def plot_hero(res: pd.DataFrame, month: str = "April") -> None:
-    """The headline as a dot plot: three contexts, two error measures, seed ranges as whiskers."""
-    sub = res[res.month == month].set_index("run")
-    if not {"300k random", "1.1M random", "300k route-balanced"} <= set(sub.index):
+def plot_hero(res: pd.DataFrame, rid: pd.DataFrame | None = None) -> None:
+    """The headline: three TabPFN-4 contexts and full-data CatBoost, rare routes and all trips at the
+    same minutes-per-inch, April filled (confirmation month) and March hollow (month used to choose)."""
+    need = {"300k random", "1.1M random", "300k route-balanced", "CatBoost all 5.8M"}
+    if not all(need <= set(res[res.month == m].run) for m in ("March", "April")):
         return
-    rows = [("300k random", BLUE, "300k random trips"), ("1.1M random", BLUE, "1.1M random trips"),
-            ("300k route-balanced", ORANGE, "300k route-balanced trips")]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.4), sharey=True)
-    for ax, (col, title) in zip(axes, (("mae_rare_min", f"rare routes ({int(sub.n_rare.iloc[0]):,} trips)"),
-                                       ("mae_all_min", "all 50,000 test trips"))):
-        for y, (run, color, _) in enumerate(rows):
-            v = sub.loc[run, col]
-            seeds = sub[sub.index.str.match(rf"{run} s[0-9]$")][col] if "300k" in run else pd.Series(dtype=float)
-            if len(seeds) > 1:  # range over 4 independent samples
-                ax.plot([seeds.min(), seeds.max()], [y, y], color=color, linewidth=2, alpha=0.45,
-                        solid_capstyle="round", zorder=2)
-            ax.scatter(v, y, s=90, color=color, edgecolor="white", linewidth=2, zorder=3)
-            ax.annotate(f"{v:.2f} min", (v, y), xytext=(0, 11), textcoords="offset points",
-                        ha="center", fontsize=9, color=TEXT)
-        ax.set_title(title, fontsize=10, color=TEXT, loc="left")
+    rows = [("CatBoost all 5.8M", AQUA, "CatBoost, all 5.8M trips", "local GPU, no credits"),
+            ("300k random", BLUE, "TabPFN-4, 300k random trips", None),
+            ("1.1M random", BLUE, "TabPFN-4, 1.1M random trips", None),
+            ("300k route-balanced", ORANGE, "TabPFN-4, 300k route-balanced", None)]
+    cols = (("mae_rare_min", "rare routes"), ("mae_all_min", "all trips"))
+    vals = {c: [] for c, _ in cols}
+    for month in ("March", "April"):
+        sub = res[res.month == month]
+        for c, _ in cols:
+            vals[c] += list(sub[sub.run.str.match(r"(300k random|1\.1M random|300k route-balanced|CatBoost all 5\.8M)( s[0-9])?$")][c])
+    span = {c: (min(v) - 0.18, max(v) + 0.18) for c, v in vals.items()}
+    width = [span[c][1] - span[c][0] for c, _ in cols]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True, gridspec_kw=dict(width_ratios=width, wspace=0.04))
+    for ax, (col, title) in zip(axes, cols):
+        for month, dy, filled in (("April", -0.13, True), ("March", 0.17, False)):
+            sub = res[res.month == month].set_index("run")
+            for y, (run, color, _, _) in enumerate(rows):
+                seeds = sub[sub.index.str.match(rf"{run} s[0-9]$")][col]
+                if len(seeds) > 1:  # range over 4 independent 300k draws
+                    ax.plot([seeds.min(), seeds.max()], [y + dy] * 2, color=color, linewidth=5 if filled else 3,
+                            alpha=0.28, solid_capstyle="round", zorder=2)
+                v = sub.loc[run, col]
+                ax.scatter(v, y + dy, s=110 if filled else 60, color=color if filled else "white",
+                           edgecolor="white" if filled else color, linewidth=2 if filled else 1.8, zorder=3)
+                if filled:
+                    ax.annotate(f"{v:.2f}", (v, y + dy), xytext=(0, 9), textcoords="offset points",
+                                ha="center", va="bottom", fontsize=10 if col == "mae_rare_min" else 8.5,
+                                color=TEXT, fontweight="bold" if run == "300k route-balanced" else "normal")
+        ax.set_xlim(*span[col])
+        ax.set_title(title, fontsize=10.5, color=TEXT, loc="left", fontweight="bold")
         ax.grid(True, axis="x", color=GRID)
         ax.set_axisbelow(True)
         for sp in ("top", "right", "left"):
             ax.spines[sp].set_visible(False)
         ax.spines["bottom"].set_color(GRID)
-        ax.tick_params(colors=TEXT2, labelsize=8, length=0)
-        ax.set_xlabel("mean ETA error, minutes (lower is better)", fontsize=8, color=TEXT2)
-        lo, hi = ax.get_xlim()
-        ax.set_xlim(lo - 0.08 * (hi - lo), hi + 0.08 * (hi - lo))
-    cr = sub["credits"]
+        ax.tick_params(colors=TEXT2, labelsize=8.5, length=0)
+        ax.xaxis.set_major_locator(plt.MultipleLocator(0.5))
+    for ax in axes[1:]:
+        ax.tick_params(axis="y", left=False)
+    axes[0].set_xlabel("mean ETA error, minutes (lower is better)", fontsize=9, color=TEXT2, loc="left")
+    axes[1].set_xlabel("same scale", fontsize=8, color=TEXT2)
+    # the headline gap, April: 1.1M random -> 300k route-balanced on rare routes
+    apr = res[res.month == "April"].set_index("run")
+    a, b = apr.loc["1.1M random", "mae_rare_min"], apr.loc["300k route-balanced", "mae_rare_min"]
+    ax, ya = axes[0], 3 - 0.13
+    ax.plot([a, a], [2 - 0.13, ya], color=TEXT2, linewidth=0.8, linestyle=(0, (2, 2)), zorder=1)
+    ax.annotate("", (b + 0.05, ya), (a, ya), arrowprops=dict(arrowstyle="-|>", color=ORANGE, linewidth=2,
+                                                             shrinkA=0, shrinkB=0, mutation_scale=14))
+    share = apr.loc["300k route-balanced", "credits"] / apr.loc["1.1M random", "credits"]
+    ax.text((a + b) / 2 + 0.05, ya + 0.1, f"\u2212{a - b:.2f} min, for {share:.0%} of the credits",
+            ha="center", va="top", fontsize=9.5, color=TEXT)
+    cr = apr["credits"]
+    labels = [f"{lab}\n{note or f'{cr[run]:,.0f} credits'}" for run, _, lab, note in rows]
     axes[0].set_yticks(range(len(rows)))
-    axes[0].set_yticklabels([f"{lab}\n{cr[run] / 1e3:,.0f}k credits" for run, _, lab in rows],
-                            fontsize=9, color=TEXT)
-    axes[0].set_ylim(len(rows) - 0.5, -0.6)
-    fig.suptitle(f"NYC taxi ETA, {month} 2024: 300k well-chosen trips beat 1.1M random ones, "
-                 "at 1/9 of the credits", fontsize=11, color=TEXT, x=0.01, ha="left")
-    fig.text(0.01, 0.885, "TabPFN-4 trained on Jan-Feb trips; faint whiskers span 4 independent 300k samples",
-             fontsize=8, color=TEXT2, ha="left")
-    fig.tight_layout(rect=(0, 0, 1, 0.9))
-    fig.savefig(common.RESULTS / "nyc_hero.png", dpi=150, facecolor="white")
+    axes[0].set_yticklabels(labels, fontsize=9.5, color=TEXT)
+    axes[0].set_ylim(len(rows) - 0.45, -0.6)
+    rare_share = apr.loc["1.1M random", "n_rare"] / 50_000
+    lines = [f"TabPFN-4 with Jan-Feb 2024 trips as context. Rare route: fewer than {RARE} Jan-Feb trips "
+             f"({rare_share:.0%} of test trips). Over all trips the three contexts are within about 0.1 min."]
+    if rid is not None:
+        r = rid[(rid.month == "April") & (rid.scope == "rare")].set_index("run")["off_gt_10min"]
+        lines.append(f"For a rider on a rare route, the ETA misses by more than 10 min on {r['300k route-balanced']:.0%} "
+                     f"of April trips with the route-balanced context, against {r['1.1M random']:.0%} with 1.1M random trips.")
+    lines.append("Filled: April (confirmation month). Hollow: March (month used to choose the method). "
+                 "Bars: range of 4 independent 300k draws; 1.1M is a single draw.")
+    fig.suptitle("NYC taxi ETA: 300k route-balanced trips beat 1.1M random ones on rare routes",
+                 fontsize=13, color=TEXT, x=0.01, ha="left", fontweight="bold", y=0.975)
+    fig.text(0.01, 0.905, "\n".join(lines), fontsize=8.5, color=TEXT2, ha="left", va="top", linespacing=1.55)
+    fig.subplots_adjust(left=0.23, right=0.99, top=0.74, bottom=0.12)
+    fig.savefig(common.RESULTS / "nyc_hero.png", dpi=170, facecolor="white")
     plt.close(fig)
 
 
 def plot(res: pd.DataFrame) -> None:
+    """Rare-route ETA error against the credits spent on the context, March and April side by side."""
     months = [m for m in ("March", "April") if m in set(res.month)]
-    fig, axes = plt.subplots(len(months), 2, figsize=(11, 4.2 * len(months)), squeeze=False)
-    for r, month in enumerate(months):
-        sub = res[res.month == month]
-        for c, (col, title) in enumerate((("mae_all_min", "all trips"),
-                                          ("mae_rare_min", f"rare routes (<{RARE} Jan-Feb trips)"))):
-            ax = axes[r][c]
-            curve = sub[sub.run.str.endswith(" random") & ~sub.run.str.startswith("4x")]
-            curve = curve.assign(n=curve.run.str.split().str[0]).sort_values("credits")
-            ax.plot(curve.credits, curve[col], color=BLUE, linewidth=2, marker="o", markersize=6,
-                    markeredgecolor="white", markeredgewidth=1.2, zorder=3, label="random sample, 10k to 1.1M rows")
-            for _, p in curve.iterrows():
-                ax.annotate(p.n, (p.credits, p[col]), xytext=(0, 7), textcoords="offset points",
-                            ha="center", fontsize=7, color=TEXT2)
-            for run, color, lab in (("300k route-balanced", ORANGE, "300k route-balanced (4 seeds faint)"),
-                                    ("4x300k random avg", AQUA, "average of 4 random 300k contexts"),
-                                    ("4x300k route-balanced avg", YELLOW, "average of 4 route-balanced 300k contexts")):
-                pts = sub[sub.run == run]
-                if run == "300k route-balanced":  # seed spread as faint dots behind the point
-                    seeds = sub[sub.run.str.match(r"300k route-balanced s[0-9]$")]
-                    ax.scatter(seeds.credits, seeds[col], color=color, alpha=0.35, s=18, zorder=2)
-                for _, p in pts.iterrows():
-                    ax.scatter(p.credits, p[col], color=color, s=64, edgecolor="white", linewidth=2,
-                               zorder=4, label=lab)
-            ax.set_xscale("log")
-            ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{x / 1e3:g}k"))
-            ax.xaxis.set_minor_formatter(plt.NullFormatter())
-            ax.set_xlim(9e3, 8e5)  # same credit range in every panel
-            ax.grid(True, color=GRID)
-            ax.set_axisbelow(True)
-            for s in ("top", "right"):
-                ax.spines[s].set_visible(False)
-            ax.tick_params(colors=TEXT2, labelsize=8)
-            ax.set_title(f"{month} 2024 test trips: {title}", fontsize=10, color=TEXT, loc="left")
-            ax.set_xlabel("TabPFN-4 API credits for the context", fontsize=8, color=TEXT2)
-            ax.set_ylabel("mean ETA error (minutes)", fontsize=8, color=TEXT2)
-    # one shared legend under the title, outside the panels (inside, it covered the April all-trips curve)
-    handles, labels = axes[0][0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0.01, 0.965),
-               ncol=len(labels), handletextpad=0.4, columnspacing=1.6)
-    fig.suptitle("NYC taxi ETA: error vs credits spent on the context (lower-left is better)",
-                 fontsize=11, color=TEXT, x=0.01, ha="left")
-    fig.tight_layout(rect=(0, 0, 1, 0.955))
-    fig.savefig(common.RESULTS / "nyc_credits.png", dpi=150, facecolor="white")
+    fig, axes = plt.subplots(1, len(months), figsize=(11, 4.4), squeeze=False, sharey=True)
+    col = "mae_rare_min"
+    price_labels = []
+    for ax, month in zip(axes[0], months):
+        sub = res[res.month == month].set_index("run")
+        curve = sub[sub.index.str.endswith(" random") & ~sub.index.str.startswith("4x")]
+        curve = curve.assign(n=[r.split()[0] for r in curve.index]).sort_values("credits")
+        ax.plot(curve.credits, curve[col], color=BLUE, linewidth=2, marker="o", markersize=7,
+                markeredgecolor="white", markeredgewidth=1.3, zorder=3, label="TabPFN-4, random sample")
+        for _, p in curve.iterrows():  # 10k, 30k and 100k all cost about the 12k minimum: labels to the left
+            left = p.credits < 20_000
+            ax.annotate(f"{p.n} rows", (p.credits, p[col]), xytext=(-9, 0) if left else (0, 9),
+                        textcoords="offset points", ha="right" if left else "center",
+                        va="center" if left else "bottom", fontsize=8, color=TEXT2, zorder=5,
+                        bbox=dict(boxstyle="square,pad=0.1", facecolor="white", edgecolor="none", alpha=0.85))
+        for s in SEEDS:  # the 4 independent route-balanced draws, faint
+            if f"300k route-balanced s{s}" in sub.index:
+                ax.scatter(sub.loc[f"300k route-balanced s{s}", "credits"], sub.loc[f"300k route-balanced s{s}", col],
+                           color=ORANGE, alpha=0.35, s=22, zorder=2)
+        ax.scatter(sub.loc["300k route-balanced", "credits"], sub.loc["300k route-balanced", col], color=ORANGE,
+                   s=90, edgecolor="white", linewidth=2, zorder=4, label="TabPFN-4, 300k route-balanced (4 draws faint)")
+        for run, color, lab in (("4x300k random avg", BLUE, "average of 4 random 300k contexts"),
+                                ("4x300k route-balanced avg", ORANGE, "average of 4 route-balanced 300k contexts")):
+            if run in sub.index:
+                ax.scatter(sub.loc[run, "credits"], sub.loc[run, col], s=70, color="white", edgecolor=color,
+                           linewidth=2, zorder=4, label=lab)
+        if "CatBoost all 5.8M" in sub.index:
+            ax.axhline(sub.loc["CatBoost all 5.8M", col], color=AQUA, linewidth=1.5, linestyle=(0, (4, 3)),
+                       zorder=1, label="CatBoost on all 5.8M trips (local GPU, no credits)")
+        # the two moves from a random 300k context: buy 3.7x the rows, or choose the same number differently
+        a3, a11, rb = (sub.loc[r] for r in ("300k random", "1.1M random", "300k route-balanced"))
+        for p in (a3, a11):
+            ax.annotate("", (rb.credits, rb[col]), (p.credits, p[col]),
+                        arrowprops=dict(arrowstyle="-|>", color=ORANGE, linewidth=1.4, shrinkA=6, shrinkB=7,
+                                        mutation_scale=12))
+        ax.text(rb.credits * 0.9, (a3[col] + rb[col]) / 2, f"same price\n\u2212{a3[col] - rb[col]:.2f} min",
+                ha="right", va="center", fontsize=8.5, color=TEXT)
+        ax.set_xscale("log")
+        ax.set_xlim(5e3, 9e5)
+        ax.set_ylim(7.4, 13.4)
+        price_labels.append((ax, rb, a11))  # placed after the layout settles, so the angle matches the arrow
+        ax.set_xticks([12_000, 61_683, 246_732, 539_546])
+        ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{x / 1e3:,.0f}k"))
+        ax.xaxis.set_minor_formatter(plt.NullFormatter())
+        ax.grid(True, color=GRID)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color(GRID)
+        ax.tick_params(colors=TEXT2, labelsize=8.5)
+        ax.set_title(f"{month} 2024: {int(sub.n_rare.iloc[0]):,} rare-route test trips"
+                     + (" (confirmation month)" if month == "April" else " (used to choose)"),
+                     fontsize=10, color=TEXT, loc="left")
+        ax.set_xlabel("TabPFN-4 API credits for the context (log scale)", fontsize=8.5, color=TEXT2)
+    axes[0][0].set_ylabel("mean ETA error on rare routes, minutes", fontsize=8.5, color=TEXT2)
+    handles, labels = axes[0][-1].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=8.5, loc="upper left", bbox_to_anchor=(0.01, 0.935),
+               ncol=3, handletextpad=0.4, columnspacing=1.6)
+    fig.suptitle("Which rows to pay for: rare-route ETA error against the credits spent on the context",
+                 fontsize=12, color=TEXT, x=0.01, ha="left", fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
+    for ax, rb, a11 in price_labels:
+        (x0, y0), (x1, y1) = (ax.transData.transform(q) for q in ((rb.credits, rb[col]), (a11.credits, a11[col])))
+        ax.annotate(f"{rb.credits / a11.credits:.0%} of the price: \u2212{a11[col] - rb[col]:.2f} min",
+                    ((a11.credits * rb.credits) ** 0.5, (a11[col] + rb[col]) / 2), xytext=(0, -6),
+                    textcoords="offset points", ha="center", va="top", fontsize=8.5, color=TEXT,
+                    rotation=np.degrees(np.arctan2(y1 - y0, x1 - x0)), rotation_mode="anchor")
+    fig.savefig(common.RESULTS / "nyc_credits.png", dpi=170, facecolor="white")
     plt.close(fig)
 
 

@@ -44,10 +44,11 @@ def run(name: str, n: int, model: str, n_est: int, seed: int, reserve: int, quot
     bad = [e for e in evals if TRAIN_POOL.get(e, e) != name]
     if bad:
         raise ValueError(f"eval sets {bad} do not use {name}'s train pool")
-    evals = [e for e in evals if not done(e, tag, n, seed)]
-    if not evals:
+    todo = [e for e in evals if not done(e, tag, n, seed)]
+    if not todo and not quote_only:  # a quote is always printed, even for a run already recorded
         print("skip", name, tag, n, seed)
         return
+    evals = todo or evals
     spec = SPECS[name]
     Xtr, ytr = load_train(name, n, strategy, seed)
     tests = {e: load_test(e) for e in evals}
