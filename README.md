@@ -2,6 +2,10 @@
 
 **Advent of TabPFN-4, Day 1 · Track 3: get the most out of it.**
 
+[![Watch the music video: Go Big with TabPFN-4 (2:10, YouTube)](results/music_video.jpg)](https://youtu.be/6aNuTK2Eycw)
+
+**[▶ Watch the music video on YouTube (2:10)](https://youtu.be/6aNuTK2Eycw).** Cabby, a cocky New York cab, pitches route-balanced sampling to Juniper, a sceptical elf reviewer, until Santa's workshop signs off. Every number on screen comes from the results below.
+
 ![300k well-chosen taxi trips beat 1.1M random ones on April 2024 trips](results/nyc_hero.png)
 
 **The use case:** you book a yellow cab in New York. How long will the ride take? We give TabPFN-4 trips from January and February 2024 as its context and ask it for the duration of trips it has never seen: 50,000 trips sampled from **March 2024**, and 50,000 from **April 2024**, a month we did not look at while choosing the method.
